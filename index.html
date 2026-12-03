@@ -213,7 +213,11 @@ function ciz(zorla = false) {
         <p class="muted">Doğru cevap: <b>${esc((q.options || [])[dogru])}</b></p>
         <h2>Toplam: ${ben.score || 0} puan</h2>
         <p style="font-size:1.2rem">Sıralaman: <b>${sira}.</b> / ${liste.length}</p>
-      </div>`);
+      </div>
+      ${hizliHtml(oda.reveal?.hizli)}
+      <div class="card narrow" style="margin-top:12px"><h3 style="margin-top:0">📊 Sıralama</h3>
+        <ul class="lider">${liste.slice(0, 5).map((p, i) => `<li class="${p.uid === uid ? "ben" : ""}"><span class="no">${i + 1}</span>${esc(p.name)}<span class="p">${p.score || 0}</span></li>`).join("")}
+        ${sira > 5 ? `<li class="ben"><span class="no">${sira}</span>${esc(ad)} (sen)<span class="p">${ben.score || 0}</span></li>` : ""}</ul></div>`);
   }
   else if (tur === "son") {
     const liste = sirala(oyuncular);
@@ -240,6 +244,14 @@ function ciz(zorla = false) {
   }
 }
 let cevapSesi = "";
+
+function hizliHtml(L) {
+  L = Object.values(L || {});
+  if (!L.length) return `<div class="hizli-kutu narrow"><b>⚡ Bu soruyu kimse doğru bilemedi.</b></div>`;
+  const madalya = ["🥇", "🥈", "🥉"];
+  return `<div class="hizli-kutu narrow"><div class="hizli-baslik">⚡ En hızlı doğru cevap</div>
+    <div class="hizli-liste">${L.map((x, i) => `<span class="hizli-kisi ${i === 0 ? "ilk" : ""} ${x.name === ad ? "ben" : ""}">${madalya[i]} ${esc(x.name)} <small>${(x.ms / 1000).toFixed(1)} sn</small></span>`).join("")}</div></div>`;
+}
 
 function tik() {
   if (!oda) return;

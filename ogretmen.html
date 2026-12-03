@@ -628,6 +628,14 @@ function liderHtml(adet) {
     `<li><span class="no">${i + 1}</span>${esc(p.name)}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
 }
 
+function hizliHtml(L, buyuk = false) {
+  L = Object.values(L || {});
+  if (!L.length) return `<div class="hizli-kutu"><b>⚡ Bu soruyu kimse doğru bilemedi.</b></div>`;
+  const madalya = ["🥇", "🥈", "🥉"];
+  return `<div class="hizli-kutu ${buyuk ? "buyuk" : ""}"><div class="hizli-baslik">⚡ En hızlı doğru cevap</div>
+    <div class="hizli-liste">${L.map((x, i) => `<span class="hizli-kisi ${i === 0 ? "ilk" : ""}">${madalya[i]} ${esc(x.name)} <small>${(x.ms / 1000).toFixed(1)} sn</small></span>`).join("")}</div></div>`;
+}
+
 function soruCiz() {
   const r = G.room, q = G.questions[r.index];
   goster(`<div class="topbar">
@@ -651,6 +659,7 @@ function cevapCiz() {
     <div class="qtext">${esc(q.text)}</div>
     <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j} ${j === dogru ? "dogru" : "soluk"}">
       <span class="shape">${j === dogru ? "✔" : SEKIL[j]}</span><span>${esc(o)}</span><span class="say">${say[j] || 0} kişi</span></div>`).join("")}</div>
+    ${hizliHtml(r.reveal?.hizli, true)}
     <div class="card" style="margin-top:16px"><h2>📊 Sıralama</h2><div id="lider">${liderHtml(10)}</div>
       <button id="ileri" class="btn big">${son ? "🏆 Sonuçları Göster" : "Sonraki Soru ➜"}</button></div>`);
   $("ileri").onclick = () => { if (!G.kilit) sonraki(); };
@@ -818,14 +827,14 @@ async function soruKapat() {
     if ((await D.get(D.ref(db, `keys/${g.kod}/scored/${k}`))).exists()) return;
     const [aS, pS] = await Promise.all([D.get(D.ref(db, `answers/${g.kod}/${k}`)), D.get(D.ref(db, `players/${g.kod}`))]);
     const cevap = aS.val() || {}, oyuncu = pS.val() || {};
-    const sure = q.duration * 1000, sayim = q.options.map(() => 0), u = {};
+    const sure = q.duration * 1000, sayim = q.options.map(() => 0), u = {}, hizlilar = [];
     for (const [uid, p] of Object.entries(oyuncu)) {
       const a = cevap[uid];
       let ok = false, pts = 0, gecen = 0;
       if (a && typeof a.c === "number") {
         if (sayim[a.c] !== undefined) sayim[a.c]++;
         gecen = Math.min(sure, Math.max(0, a.t - r.qStart));
-        if (a.c === q.correct) { ok = true; pts = g.settings.speedBonus ? Math.round(1000 - 500 * gecen / sure) : 1000; }
+        if (a.c === q.correct) { ok = true; pts = g.settings.speedBonus ? Math.round(1000 - 500 * gecen / sure) : 1000; hizlilar.push({ name: p.name, ms: Math.round(gecen) }); }
       }
       const yol = `players/${g.kod}/${uid}/`;
       u[yol + "score"] = (p.score || 0) + pts;
@@ -836,7 +845,8 @@ async function soruKapat() {
     }
     u[`keys/${g.kod}/scored/${k}`] = true;
     u[`rooms/${g.kod}/status`] = "reveal";
-    u[`rooms/${g.kod}/reveal`] = { correct: q.correct, counts: sayim };
+    hizlilar.sort((x, y) => x.ms - y.ms);
+    u[`rooms/${g.kod}/reveal`] = { correct: q.correct, counts: sayim, hizli: hizlilar.slice(0, 3) };
     await D.update(D.ref(db), u);
   } catch (e) { console.error(e); alert("Sonuçlar hesaplanamadı: " + (e.code || e.message)); }
   finally { setTimeout(() => { if (G === g) g.kilit = false; }, 300); }

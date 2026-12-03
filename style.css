@@ -137,3 +137,13 @@ table.detay th,table.detay td{text-align:center;padding:8px 6px;white-space:nowr
 .yardim li,.yardim p{line-height:1.6}
 .yardim nav a{text-decoration:none}
 .kod-ornek{background:#1d1b2f;color:#e9e6ff;border-radius:12px;padding:14px;white-space:pre-wrap;font-size:.95rem}
+
+.hizli-kutu{background:linear-gradient(135deg,#fff7d6,#ffe7a0);border-radius:18px;padding:14px 18px;margin:14px auto 0;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.18);animation:pop .4s}
+.hizli-kutu.narrow{max-width:460px}
+.hizli-baslik{font-weight:900;color:#92400e;margin-bottom:8px}
+.hizli-liste{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.hizli-kisi{background:#fff;border-radius:999px;padding:7px 14px;font-weight:700}
+.hizli-kisi small{color:var(--muted);font-weight:600}
+.hizli-kisi.ilk{background:#f59e0b;color:#fff;font-size:1.1em} .hizli-kisi.ilk small{color:#fff7d6}
+.hizli-kisi.ben{outline:3px solid var(--acc)}
+.hizli-kutu.buyuk{font-size:1.25rem}
