@@ -661,7 +661,8 @@ async function sonucCiz() {
   const kod = G.kod;
   goster(`<div class="card narrow center"><div class="spinner"></div><p>Sonuçlar hazırlanıyor…</p></div>`);
   let arsiv = null;
-  try { arsiv = (await D.get(D.ref(db, `archive/${kod}`))).val() || await arsivOlustur(kod); }
+  try { arsiv = (await D.get(D.ref(db, `archive/${kod}`))).val(); } catch (e) { arsiv = null; }
+  try { if (!arsiv) arsiv = await arsivOlustur(kod); }
   catch (e) { return goster(`<div class="card narrow center"><p class="msg">Sonuçlar okunamadı: ${esc(e.code || e.message)}</p><p class="muted">Firebase kurallarını güncellediniz mi? (KURULUM.md, 3. adım)</p><button class="btn" onclick="location.reload()">Yenile</button></div>`); }
   if (!arsiv) return goster(`<div class="card narrow center"><p>Sonuç bulunamadı.</p></div>`);
   ses("son"); konfeti();
@@ -677,7 +678,8 @@ async function arsivOlustur(kod) {
   const arsiv = { kod, title: k.title, date: Date.now(),
     questions: Object.values(k.questions || {}).map(s => ({ text: s.text, options: Object.values(s.options || {}), correct: s.correct })),
     players: oyuncu, detay: k.detay || {} };
-  await D.set(D.ref(db, `archive/${kod}`), arsiv);
+  try { await D.set(D.ref(db, `archive/${kod}`), arsiv); }
+  catch (e) { arsiv.kaydedilemedi = true; console.warn("Arşiv kaydedilemedi", e); }
   return arsiv;
 }
 
@@ -707,6 +709,8 @@ function raporCiz(a, canli = false) {
   goster(`<div class="topbar"><h2 style="margin:0">🏁 ${esc(a.title)} — Sonuçlar</h2>
       <div class="satir"><button id="csv" class="btn ghost sm">⬇ Excel</button><button id="pdf" class="btn ghost sm">🖨 PDF / Yazdır</button>
       <button id="json" class="btn ghost sm">💾 Yedek dosyası</button><button id="panel" class="btn ghost sm">Panele dön</button></div></div>
+    ${a.kaydedilemedi ? `<div class="uyari ekranda">⚠️ <b>Sonuçlar "Geçmiş Sonuçlar"a kaydedilemedi.</b> Firebase kuralları güncel değil (Realtime Database → Rules bölümüne yeni <b>database.rules.json</b> içeriğini yapıştırıp Publish deyin).
+      Sonuçları kaybetmemek için şimdi <b>⬇ Excel</b> ya da <b>💾 Yedek dosyası</b> ile indirin. Yedeği daha sonra panelden açıp arşive ekleyebilirsiniz.</div>` : ""}
     <div class="yazdir-baslik"><h1>${esc(a.title)}</h1><p>${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı · ${sorular.length} soru</p></div>
     ${podyumHtml(liste)}
     <div class="card"><h2>🏅 Sıralama</h2><p class="muted ekranda">${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı</p>
@@ -728,7 +732,7 @@ function raporCiz(a, canli = false) {
   $("panel").onclick = () => { localStorage.removeItem("by_aktif"); anaSayfa(); };
   $("pdf").onclick = () => print();
   $("csv").onclick = () => indir(`sonuclar-${a.kod}.csv`, csvYap(a), "text/csv;charset=utf-8");
-  $("json").onclick = () => indir(`yedek-${a.kod}.json`, JSON.stringify(a, null, 2), "application/json");
+  $("json").onclick = () => indir(`yedek-${a.kod}.json`, JSON.stringify({ ...a, kaydedilemedi: undefined }, null, 2), "application/json");
   if (canli) $("temizle").onclick = async () => {
     if (!confirm("Canlı oda verileri silinsin mi? (Sonuçlar arşivde kalır.)")) return;
     oyunuBirak(); await odayiSil(a.kod); localStorage.removeItem("by_aktif"); anaSayfa();
@@ -844,10 +848,13 @@ async function sonraki() {
   if (i < G.questions.length) return soruBaslat(i);
   G.kilit = true;
   try {
-    await arsivOlustur(G.kod);
+    try { await arsivOlustur(G.kod); } catch (e) { console.warn(e); }
     await D.update(D.ref(db, `rooms/${G.kod}`), { status: "finished", question: null, finishedAt: D.serverTimestamp() });
     localStorage.removeItem("by_aktif");
-  } catch (e) { alert("Hata: " + (e.code || e.message)); }
+  } catch (e) {
+    if (G) G.settings.autoAdvance = false; // aynı hatayı tekrar tekrar göstermesin
+    alert("Yarışma bitirilemedi: " + (e.code || e.message) + "\nİnternet bağlantınızı kontrol edip 'Sonuçları Göster' düğmesine tekrar basın.");
+  }
   finally { if (G) G.kilit = false; }
 }
 </script>
