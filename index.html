@@ -13,7 +13,7 @@
 <div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
 
 <script type="module">
-import { ayarTamam, auth, db, A, D, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml } from "./common.js";
+import { ayarTamam, auth, db, A, D, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml, adKontrol, onayliOyuncular } from "./common.js";
 
 const $app = document.getElementById("app");
 const goster = h => { document.querySelector(".buyut")?.remove(); $app.innerHTML = h; mat($app); };
@@ -73,12 +73,14 @@ function girisFormu(k, a, mesaj = "") {
   const katil = async () => {
     const kk = $kod.value.replace(/\D/g, ""), aa = $ad.value.trim().replace(/\s+/g, " ");
     if (kk.length < 4) return $msg.textContent = "Oda kodunu yaz.";
-    if (aa.length < 2) return $msg.textContent = "Adın en az 2 harf olmalı.";
+    const adHata = adKontrol(aa);
+    if (adHata) return $msg.textContent = adHata;
     $btn.disabled = true; $msg.textContent = "";
     try {
       const rs = await D.get(D.ref(db, `rooms/${kk}`));
       if (!rs.exists()) throw "Bu kodla bir yarışma bulunamadı.";
       if (rs.val().status === "finished") throw "Bu yarışma sona ermiş.";
+      if (rs.val().ban && rs.val().ban[uid]) throw "Bu yarışmaya katılımın öğretmen tarafından engellendi.";
       const mevcut = await D.get(D.ref(db, `players/${kk}/${uid}`));
       let isim = aa;
       if (mevcut.exists()) isim = mevcut.val().name;
@@ -110,7 +112,7 @@ function odayaGir(k, a) {
   });
   abOyuncu = D.onValue(D.ref(db, `players/${kod}`), s => {
     oyuncular = s.val() || {}; oyuncuGeldi = true;
-    if (!oyuncular[uid]) return cik("Yarışmadan çıkarıldın. İstersen tekrar katılabilirsin.");
+    if (!oyuncular[uid]) return cik(oda?.ban?.[uid] ? "Öğretmen katılım isteğini onaylamadı." : "Öğretmen seni yarışmadan çıkardı.");
     if (!odaGeldi) return;
     const g = sonGorunum.split(":")[0];
     if (["lobi", "cevap", "son", ""].includes(g)) ciz(true);
@@ -129,6 +131,7 @@ function cik(mesaj) {
 function gorunum() {
   if (!oda) return "yok";
   const s = oda.status, k = oda.currentKey, now = serverNow();
+  if (s !== "finished" && oda.onay && !oyuncular[uid]?.ok) return "onay";
   if (s === "lobby") return "lobi";
   if (s === "question") {
     if (cevaplar[k] !== undefined) return "bekle:" + k;
@@ -142,8 +145,10 @@ function gorunum() {
   return "yok";
 }
 
+function gorunen() { return onayliOyuncular(oda, oyuncular); }
+
 function ust() {
-  const n = Object.keys(oyuncular).length;
+  const n = Object.keys(gorunen()).length;
   return `<div class="qhead"><span class="pill">🏆 ${esc(oda.title || "Bilgi Yarışması")}</span>
     <span class="pill">👤 ${esc(ad)} · ${n} kişi</span></div>`;
 }
@@ -157,16 +162,24 @@ function ciz(zorla = false) {
   const q = oda?.question || {};
   const no = (oda?.index ?? 0) + 1, top = oda?.total ?? 0;
 
-  if (tur === "lobi") {
-    const isimler = sirala(oyuncular).map(p => `<span class="chip">${esc(p.name)}</span>`).join("");
+  if (tur === "onay") {
+    goster(ust() + `<div class="card narrow center">
+      <div class="big-emoji">🛂</div><h2>Öğretmen onayı bekleniyor</h2>
+      <p>Adın: <b>${esc(ad)}</b></p>
+      <p class="muted">Öğretmenin seni onayladığında yarışmaya katılacaksın. Bu sayfayı kapatma.</p>
+      <div class="spinner"></div></div>`);
+  }
+  else if (tur === "lobi") {
+    const isimler = sirala(gorunen()).map(p => `<span class="chip">${esc(p.name)}</span>`).join("");
     goster(ust() + `<div class="card narrow center">
       <div class="pill">Oda ${esc(kod)}</div>
       <h2>Hoş geldin, ${esc(ad)}! 👋</h2>
       <div class="big-emoji">⏳</div>
       <p>Yarışmanın başlaması bekleniyor…</p>
       <div id="baslangic" class="countdown"></div>
-      <p class="muted">${Object.keys(oyuncular).length} yarışmacı hazır</p>
-      <div class="chips">${isimler}</div></div>`);
+      <p class="muted">${Object.keys(gorunen()).length} yarışmacı hazır</p>
+      <div class="chips">${isimler}</div>
+      ${oda.sekmeTakip ? `<p class="sekme-not">🛡️ Soru sırasında başka bir sekmeye ya da uygulamaya geçersen öğretmenine bildirilir.</p>` : ""}</div>`);
   }
   else if (tur === "hazir") {
     ses("basla");
@@ -201,7 +214,7 @@ function ciz(zorla = false) {
   else if (tur === "cevap") {
     const ben = oyuncular[uid] || {};
     const son = ben.last && ben.last.idx === k ? ben.last : null;
-    const liste = sirala(oyuncular);
+    const liste = sirala(gorunen());
     const sira = liste.findIndex(p => p.uid === uid) + 1;
     const dogru = oda.reveal?.correct;
     let cls = "sonuc-bos", ikon = "⏳", baslik = "Sonucun geliyor…", alt = "";
@@ -224,7 +237,7 @@ function ciz(zorla = false) {
         ${sira > 5 ? `<li class="ben"><span class="no">${sira}</span>${esc(ad)} (sen)<span class="p">${ben.score || 0}</span></li>` : ""}</ul></div>`);
   }
   else if (tur === "son") {
-    const liste = sirala(oyuncular);
+    const liste = sirala(gorunen());
     const sira = liste.findIndex(p => p.uid === uid) + 1;
     const ben = oyuncular[uid] || {};
     const ilk10 = liste.slice(0, 10).map((p, i) => `<li class="${p.uid === uid ? "ben" : ""}"><span class="no">${i + 1}</span>${esc(p.name)}<span class="p">${p.score || 0}</span></li>`).join("");
@@ -277,6 +290,50 @@ function tik() {
       $bas.textContent = "Başlamasına " + (sa ? sa + " sa " : "") + (dk ? dk + " dk " : "") + sn + " sn";
     } else $bas.textContent = "";
   }
+}
+
+// ---- Sekme / uygulama değiştirme takibi
+let disarida = false, disariBas = 0, disariKey = null, sayildi = false, disariZaman = null;
+function sekmeKayit() { return JSON.parse(localStorage.getItem("by_sekme_" + kod) || "{}"); }
+function takipAktif() {
+  if (!oda || !oda.sekmeTakip || oda.status !== "question" || !uid || !oyuncular[uid]) return false;
+  if (oda.onay && !oyuncular[uid].ok) return false;
+  const now = serverNow(); return now >= oda.qStart && now <= oda.qEnd;
+}
+function sekmeYaz(k, simdi) {
+  const t = sekmeKayit(); const r = t[k]; if (!r) return;
+  D.set(D.ref(db, `flags/${kod}/${uid}/${k}`), { n: r.n, ms: Math.round(r.ms), simdi }).catch(() => {});
+}
+function say() {
+  if (!disarida || sayildi) return;
+  sayildi = true;
+  const t = sekmeKayit(); const r = t[disariKey] || { n: 0, ms: 0 }; r.n++; t[disariKey] = r;
+  localStorage.setItem("by_sekme_" + kod, JSON.stringify(t));
+  sekmeYaz(disariKey, true);
+}
+function disariCik() {
+  if (disarida || !takipAktif()) return;
+  disarida = true; sayildi = false; disariBas = Date.now(); disariKey = oda.currentKey;
+  clearTimeout(disariZaman); disariZaman = setTimeout(say, 1000); // 1 sn'den kısa odak kayıpları sayılmaz
+}
+function iceriGel() {
+  if (!disarida || document.hidden || !document.hasFocus()) return;
+  clearTimeout(disariZaman);
+  const sure = Date.now() - disariBas;
+  disarida = false;
+  if (!sayildi && sure < 1000) return;
+  if (!sayildi) { disarida = true; say(); disarida = false; }
+  const t = sekmeKayit(); const r = t[disariKey]; if (r) { r.ms += sure; localStorage.setItem("by_sekme_" + kod, JSON.stringify(t)); }
+  sekmeYaz(disariKey, false);
+  bildir("⚠️ Başka bir sekmeye ya da uygulamaya geçtin. Bu durum öğretmenine bildirildi.");
+}
+document.addEventListener("visibilitychange", () => document.hidden ? disariCik() : iceriGel());
+window.addEventListener("blur", disariCik);
+window.addEventListener("focus", iceriGel);
+
+function bildir(m) {
+  const d = document.createElement("div"); d.className = "bildirim"; d.textContent = m;
+  document.body.appendChild(d); setTimeout(() => d.remove(), 4500);
 }
 
 function cevapla(j) {

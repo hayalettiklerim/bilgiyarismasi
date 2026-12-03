@@ -13,7 +13,7 @@
 <div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
 
 <script type="module">
-import { ayarTamam, auth, db, A, D, OGRETMEN, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml } from "./common.js";
+import { ayarTamam, auth, db, A, D, OGRETMEN, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml, onayliOyuncular } from "./common.js";
 
 const $app = document.getElementById("app");
 const goster = h => { document.querySelector(".buyut")?.remove(); $app.innerHTML = h; mat($app); window.scrollTo(0, 0); };
@@ -465,7 +465,7 @@ function yardim(bolum) {
     <nav class="satir" style="margin:14px 0">
       <a href="#y-baslangic" class="pill">Hızlı başlangıç</a><a href="#y-sorular" class="pill">Soru ekleme</a>
       <a href="#y-mat" class="pill">Matematik ve görsel</a><a href="#y-csv" class="pill">CSV / Excel</a><a href="#y-yarisma" class="pill">Yarışmayı yönetme</a>
-      <a href="#y-puan" class="pill">Puanlama</a><a href="#y-sonuc" class="pill">Sonuçlar ve dışa aktarma</a><a href="#y-sss" class="pill">Sık sorulanlar</a></nav>
+      <a href="#y-guvenlik" class="pill">Onay ve güvenlik</a><a href="#y-puan" class="pill">Puanlama</a><a href="#y-sonuc" class="pill">Sonuçlar ve dışa aktarma</a><a href="#y-sss" class="pill">Sık sorulanlar</a></nav>
 
     <h2 id="y-baslangic">🚀 Hızlı başlangıç</h2>
     <ol>
@@ -559,6 +559,28 @@ Yanlış</pre>
       <li><b>Bu sayfa yarışma boyunca açık kalmalı.</b> Yanlışlıkla kapanırsa tekrar açıp <b>Devam et</b> deyin.</li>
     </ul>
 
+    <h2 id="y-guvenlik">🛡️ Katılım onayı ve güvenlik</h2>
+    <h3>🛂 Katılım onayı</h3>
+    <ul>
+      <li>Oda açarken <b>"Katılım için onayım gereksin"</b> seçiliyse, odaya giren öğrenci önce <b>"Öğretmen onayı bekleniyor"</b> ekranına düşer.</li>
+      <li>Bekleme ekranınızda <b>Onay bekleyenler</b> kutusu çıkar: <b>✔</b> ile onaylayın, <b>✖</b> ile reddedin. <b>Tümünü onayla</b> ile hepsini birden kabul edebilirsiniz.</li>
+      <li>Reddedilen öğrenci o cihazdan bu odaya tekrar istek gönderemez.</li>
+      <li>Yarışma başladıktan sonra gelen istekler soru ekranında da görünür; geç gelen öğrenciyi oradan onaylayabilirsiniz.</li>
+      <li>Onaylanmamış kişiler soru cevaplayamaz, puan alamaz ve sıralamada görünmez. Bu kural sunucu tarafından da uygulanır.</li>
+      <li>Onaylı bir öğrenciyi isminin yanındaki <b>×</b> ile çıkarabilirsiniz. Çıkarılan öğrenci tekrar istek gönderebilir.</li>
+    </ul>
+    <h3>🚫 Uygunsuz ad filtresi</h3>
+    <p>Kaba ve hakaret içeren adlar giriş ekranında engellenir; "5ik", "s.i.k" gibi gizlenmiş yazımlar da yakalanır. Ayrıca en az 2 harf zorunludur, sadece rakam, emoji ya da bağlantı ad olarak kabul edilmez. Filtreden kaçan olursa onay adımında reddedebilirsiniz.</p>
+    <h3>⚠️ Sekme / uygulama değiştirme takibi</h3>
+    <ul>
+      <li>Oda açarken <b>"Sekme / uygulama değiştirenleri işaretle"</b> seçiliyse, soru ekranı açıkken başka sekmeye, pencereye ya da telefonda başka uygulamaya geçen öğrenci kaydedilir.</li>
+      <li>Soru ekranında <b>"Bu soruda sekme/uygulama değiştirenler"</b> kutusu çıkar: kaç kez ve kaç saniye; hâlâ dışarıdaysa kırmızı yanıp söner.</li>
+      <li>Sıralamada adın yanında <b>⚠️</b> ve toplam sayı görünür. Sonuç raporunda <b>⚠️ Sekme</b> sütunu ve ilgili sorunun hücresinde ⚠ işareti olur; Excel'e de aktarılır.</li>
+      <li>1 saniyeden kısa odak kayıpları (yanlışlıkla tıklama gibi) sayılmaz.</li>
+      <li>Öğrencilere bekleme ekranında bu takibin yapıldığı açıkça yazılır; geri döndüklerinde de "öğretmenine bildirildi" uyarısı görürler.</li>
+      <li><b>Not:</b> Bu bir uyarı sistemidir, kesin kanıt değildir. Bildirim, arama ya da ekranın kilitlenmesi de işaret oluşturabilir. Puanı otomatik düşürmez; değerlendirmeyi siz yaparsınız.</li>
+    </ul>
+
     <h2 id="y-puan">🏅 Puanlama ve sıralama</h2>
     <ul><li>Doğru cevap 500–1000 puan, yanlış ya da boş 0 puan.</li>
       <li>Sıralama önce <b>puana</b>, eşitlikte doğru cevapların <b>toplam süresine</b> (az olan önde) göre yapılır.</li>
@@ -622,12 +644,28 @@ document.addEventListener("paste", async e => {
   try { duzenlenen.questions[+kart.dataset.i].image = await resimKucult(f); sorulariCiz(); } catch (err) { alert(err); }
 });
 
+document.addEventListener("click", async e => {
+  if (!G) return;
+  const onay = e.target.closest("[data-onay]"), red = e.target.closest("[data-red]"), hepsi = e.target.closest("[data-hepsi]");
+  try {
+    if (onay) await D.set(D.ref(db, `players/${G.kod}/${onay.dataset.onay}/ok`), true);
+    if (red && confirm(`${red.dataset.ad} reddedilsin mi? Bu cihazdan tekrar katılamaz.`))
+      await D.update(D.ref(db), { [`players/${G.kod}/${red.dataset.red}`]: null, [`rooms/${G.kod}/ban/${red.dataset.red}`]: true });
+    if (hepsi) {
+      const u = {}; Object.entries(G.players).forEach(([uid, p]) => { if (!p.ok) u[`players/${G.kod}/${uid}/ok`] = true; });
+      await D.update(D.ref(db), u);
+    }
+  } catch (err) { alert("İşlem yapılamadı: " + (err.code || err.message)); }
+});
+
 // ------------------------------------------------------------------ BAŞLATMA AYARLARI
 function baslatAyarlari(q) {
   const h = dogrula(q);
   if (h) { alert(h + "\nÖnce yarışmayı düzenleyin."); return duzenle(q); }
   goster(ustBar("Yarışmayı Başlat") + `<div class="card narrow" style="max-width:560px">
     <h2>${esc(q.title)}</h2><p class="muted">${q.questions.length} soru</p>
+    <label class="ayar"><input type="checkbox" id="onay" checked> 🛂 Katılım için onayım gereksin (onaylamadığım kimse yarışamaz)</label>
+    <label class="ayar"><input type="checkbox" id="sekme" checked> 🛡️ Sekme / uygulama değiştirenleri işaretle</label>
     <label class="ayar"><input type="checkbox" id="hiz" checked> Hızlı cevaba daha çok puan (500–1000 arası)</label>
     <label class="ayar"><input type="checkbox" id="kSoru"> Soruların sırasını karıştır</label>
     <label class="ayar"><input type="checkbox" id="kSik"> Şıkların sırasını karıştır</label>
@@ -644,7 +682,7 @@ function baslatAyarlari(q) {
     const z = $("zaman").value ? new Date($("zaman").value).getTime() : null;
     if (z && z < Date.now()) { alert("Seçtiğiniz saat geçmişte kaldı."); return $("ac").disabled = false; }
     try {
-      await odaAc(q, { speedBonus: $("hiz").checked, shuffleQ: $("kSoru").checked, shuffleO: $("kSik").checked,
+      await odaAc(q, { onay: $("onay").checked, sekmeTakip: $("sekme").checked, speedBonus: $("hiz").checked, shuffleQ: $("kSoru").checked, shuffleO: $("kSik").checked,
         autoAdvance: $("oto").checked, revealSec: Math.max(3, +$("goster").value || 8) }, z);
     } catch (e) { alert("Oda açılamadı: " + (e.code || e.message)); $("ac").disabled = false; }
   };
@@ -666,7 +704,7 @@ async function odaAc(q, ayar, startAt) {
   if (ayar.shuffleQ) karistir(sorular);
   await D.set(D.ref(db, `keys/${kod}`), { title: q.title, questions: sorular, settings: ayar });
   await D.set(D.ref(db, `rooms/${kod}`), { title: q.title, status: "lobby", total: sorular.length,
-    createdAt: D.serverTimestamp(), startAt: startAt || null, speedBonus: !!ayar.speedBonus });
+    createdAt: D.serverTimestamp(), startAt: startAt || null, speedBonus: !!ayar.speedBonus, onay: !!ayar.onay, sekmeTakip: !!ayar.sekmeTakip });
   localStorage.setItem("by_aktif", kod);
   oyunBaslat(kod, { title: q.title, questions: sorular, settings: ayar });
 }
@@ -681,7 +719,7 @@ function oyunuBirak() {
 function oyunBaslat(kod, veri) {
   oyunuBirak();
   abKutuphane && abKutuphane(); abKutuphane = null;
-  G = { kod, ...veri, room: null, players: {}, cevapSay: 0, cevapKey: null, abCevap: null, abs: [], kilit: false,
+  G = { kod, ...veri, room: null, players: {}, flags: {}, cevapSay: 0, cevapKey: null, abCevap: null, abs: [], kilit: false,
         gorunum: "", ilerle: null, sayac: null };
   G.questions = Object.values(G.questions || {}).map(s => ({ ...s, options: Object.values(s.options || {}) }));
   const g = G;
@@ -698,7 +736,27 @@ function oyunBaslat(kod, veri) {
     g.players = s.val() || {};
     oyuncuGuncelle();
   }));
+  g.abs.push(D.onValue(D.ref(db, `flags/${kod}`), s => {
+    if (G !== g) return;
+    g.flags = s.val() || {};
+    sekmeGuncelle(); const l = $("lider"); if (l) l.innerHTML = liderHtml(10);
+  }, () => {}));
   g.sayac = setInterval(tik, 200);
+}
+
+const onayli = () => onayliOyuncular(G.room, G.players);
+const sekmeToplam = uid => Object.values(G?.flags?.[uid] || {}).reduce((t, x) => t + ((x && x.n) || 0), 0);
+
+function sekmeGuncelle() {
+  const el = $("sekmeKutu"); if (!el || !G?.room) return;
+  if (!G.room.sekmeTakip) { el.hidden = true; return; }
+  const k = G.room.currentKey, L = [];
+  for (const [uid, f] of Object.entries(G.flags || {})) {
+    const x = f && f[k]; if (!x || !G.players[uid]) continue;
+    L.push(`<span class="sekme-kisi ${x.simdi ? "simdi" : ""}">${esc(G.players[uid].name)} <small>${x.n} kez · ${Math.round((x.ms || 0) / 1000)} sn${x.simdi ? " · şu an dışarıda" : ""}</small></span>`);
+  }
+  el.hidden = !L.length;
+  el.innerHTML = `<b>⚠️ Bu soruda sekme/uygulama değiştirenler:</b> ${L.join("")}`;
 }
 
 function cevaplariDinle(key) {
@@ -737,6 +795,7 @@ function lobiCiz() {
         <img alt="QR kod" width="220" height="220" style="max-width:100%" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(link)}">
       </div>
       <div class="card center">
+        <div id="bekleyenler"></div>
         <h2>Yarışmacılar: <span id="oyuncuSay">0</span></h2>
         <div id="oyuncular" class="chips"><p class="muted">Henüz kimse katılmadı…</p></div>
         <div id="geriSay" class="countdown"></div>
@@ -745,7 +804,9 @@ function lobiCiz() {
       </div></div>`);
   $("kopyala").onclick = () => navigator.clipboard?.writeText(link).then(() => $("kopyala").textContent = "✔ Kopyalandı");
   $("basla").onclick = () => {
-    if (!Object.keys(G.players).length && !confirm("Henüz katılan yok. Yine de başlatılsın mı?")) return;
+    const bekleyen = Object.values(G.players).filter(p => G.room?.onay && !p.ok).length;
+    if (bekleyen && !confirm(`${bekleyen} kişi hâlâ onay bekliyor. Onlar onaylanmadan başlatılsın mı? (Sonradan da onaylayabilirsiniz.)`)) return;
+    if (!Object.keys(onayli()).length && !confirm("Henüz onaylı katılımcı yok. Yine de başlatılsın mı?")) return;
     soruBaslat(0);
   };
   $("kapat").onclick = async () => {
@@ -761,18 +822,27 @@ function lobiCiz() {
 
 function oyuncuGuncelle() {
   if (!G) return;
-  const n = Object.keys(G.players).length;
+  const ok = onayli(), n = Object.keys(ok).length;
   ["oyuncuSay", "oyuncuSay2"].forEach(id => { const el = $(id); if (el) el.textContent = n; });
+  const bk = $("bekleyenler");
+  if (bk) {
+    const bekleyen = G.room?.onay ? Object.entries(G.players).filter(([, p]) => !p.ok).sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0)) : [];
+    bk.hidden = !bekleyen.length;
+    bk.innerHTML = bekleyen.length ? `<div class="bekleyen-kutu"><div class="satir" style="justify-content:space-between">
+        <b>🛂 Onay bekleyenler (${bekleyen.length})</b><button class="btn sm green" data-hepsi="1">✔ Tümünü onayla</button></div>
+        <div class="bekleyen-liste">${bekleyen.map(([uid, p]) => `<span class="bekleyen"><b>${esc(p.name)}</b>
+          <button class="onay-btn evet" data-onay="${uid}" title="Onayla">✔</button><button class="onay-btn hayir" data-red="${uid}" data-ad="${esc(p.name)}" title="Reddet">✖</button></span>`).join("")}</div></div>` : "";
+  }
   const el = $("oyuncular");
-  if (el && n) el.innerHTML = sirala(G.players).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))
+  if (el) el.innerHTML = !n ? `<p class="muted">${G.room?.onay ? "Henüz onaylanan yok. Gelen istekler yukarıda görünür." : "Henüz kimse katılmadı…"}</p>` : sirala(ok).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))
     .map(p => `<span class="chip">${esc(p.name)}<button data-uid="${p.uid}" data-ad="${esc(p.name)}" title="Çıkar">×</button></span>`).join("");
   const lider = $("lider");
   if (lider) lider.innerHTML = liderHtml(10);
 }
 
 function liderHtml(adet) {
-  return `<ul class="lider">${sirala(G.players).slice(0, adet).map((p, i) =>
-    `<li><span class="no">${i + 1}</span>${esc(p.name)}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
+  return `<ul class="lider">${sirala(onayli()).slice(0, adet).map((p, i) =>
+    `<li><span class="no">${i + 1}</span>${esc(p.name)}${sekmeToplam(p.uid) ? ` <span class="sekme-isaret" title="Sekme/uygulama değiştirme">⚠️${sekmeToplam(p.uid)}</span>` : ""}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
 }
 
 function hizliHtml(L, buyuk = false) {
@@ -787,14 +857,17 @@ function soruCiz() {
   const r = G.room, q = G.questions[r.index];
   goster(`<div class="topbar">
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
-      <span class="sayac-kutu">✋ <span id="cevapSay">${G.cevapSay}</span> / <span id="oyuncuSay2">${Object.keys(G.players).length}</span> cevap</span>
+      <span class="sayac-kutu">✋ <span id="cevapSay">${G.cevapSay}</span> / <span id="oyuncuSay2">${Object.keys(onayli()).length}</span> cevap</span>
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Oda ${esc(G.kod)}</span>
       <button id="erken" class="btn ghost sm">⏹ Süreyi bitir</button></div>
     <div class="bar"><div id="bar"></div></div>
     ${q.text ? `<div class="qtext proj ${q.image ? "sik" : ""}">${esc(q.text)}</div>` : ""}
     <div id="kalan" class="timer-big"></div>
+    <div id="sekmeKutu" class="sekme-kutu" hidden></div>
+    <div id="bekleyenler" class="yuzen" hidden></div>
     ${q.image ? `<div class="ikili">${gorselHtml(q.image, "proj")}<div class="answers proj tek">` : `<div class="answers proj">`}${q.options.map((o, j) => `<div class="ans c${j}"><span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></div>`).join("")}</div>${q.image ? "</div>" : ""}`);
   $("erken").onclick = () => { if (!G.kilit) soruKapat(); };
+  sekmeGuncelle(); oyuncuGuncelle();
 }
 
 function cevapCiz() {
@@ -808,8 +881,11 @@ function cevapCiz() {
     <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j} ${j === dogru ? "dogru" : "soluk"}">
       <span class="shape">${j === dogru ? "✔" : SEKIL[j]}</span><span>${esc(o)}</span><span class="say">${say[j] || 0} kişi</span></div>`).join("")}</div>
     ${hizliHtml(r.reveal?.hizli, true)}
+    <div id="sekmeKutu" class="sekme-kutu" hidden></div>
+    <div id="bekleyenler" class="yuzen" hidden></div>
     <div class="card" style="margin-top:16px"><h2>📊 Sıralama</h2><div id="lider">${liderHtml(10)}</div>
       <button id="ileri" class="btn big">${son ? "🏆 Sonuçları Göster" : "Sonraki Soru ➜"}</button></div>`);
+  sekmeGuncelle(); oyuncuGuncelle();
   $("ileri").onclick = () => {
     $("ileri").disabled = true;
     const g = G, dene = () => { if (G !== g || G.room.status !== "reveal") return; G.kilit ? setTimeout(dene, 150) : sonraki(); };
@@ -831,14 +907,15 @@ async function sonucCiz() {
 }
 
 async function arsivOlustur(kod) {
-  const [kS, pS] = await Promise.all([D.get(D.ref(db, `keys/${kod}`)), D.get(D.ref(db, `players/${kod}`))]);
+  const [kS, pS, rS, fS] = await Promise.all([D.get(D.ref(db, `keys/${kod}`)), D.get(D.ref(db, `players/${kod}`)),
+    D.get(D.ref(db, `rooms/${kod}/onay`)), D.get(D.ref(db, `flags/${kod}`)).catch(() => null)]);
   const k = kS.val(); if (!k) return null;
   const oyuncu = {};
-  for (const [uid, p] of Object.entries(pS.val() || {}))
+  for (const [uid, p] of Object.entries(onayliOyuncular({ onay: rS.val() }, pS.val() || {})))
     oyuncu[uid] = { name: p.name || "?", score: p.score || 0, correct: p.correct || 0, time: p.time || 0, joinedAt: p.joinedAt || 0 };
   const arsiv = { kod, title: k.title, date: Date.now(),
     questions: Object.values(k.questions || {}).map(s => ({ text: s.text || "", options: Object.values(s.options || {}), correct: s.correct, gorsel: !!s.image })),
-    players: oyuncu, detay: k.detay || {} };
+    players: oyuncu, detay: k.detay || {}, sekme: (fS && fS.val()) || {} };
   try { await D.set(D.ref(db, `archive/${kod}`), arsiv); }
   catch (e) { arsiv.kaydedilemedi = true; console.warn("Arşiv kaydedilemedi", e); }
   return arsiv;
@@ -849,16 +926,19 @@ function raporVerisi(a) {
   const sorular = Object.values(a.questions || {}).map(s => ({ ...s, options: Object.values(s.options || {}) }));
   const detay = a.detay || {};
   const d = (i, uid) => { const x = (detay[i] || detay[String(i)] || {})[uid]; return x && x.c >= 0 ? x : null; };
-  return { sorular, d, liste: sirala(a.players) };
+  const sk = (i, uid) => { const f = (a.sekme || {})[uid]; const x = f && (f[i] || f[String(i)]); return x && x.n ? x : null; };
+  const skT = uid => Object.values((a.sekme || {})[uid] || {}).reduce((t, x) => t + ((x && x.n) || 0), 0);
+  return { sorular, d, sk, skT, liste: sirala(a.players) };
 }
 
 function raporCiz(a, canli = false) {
-  const { sorular, d, liste } = raporVerisi(a);
+  const { sorular, d, sk, skT, liste } = raporVerisi(a);
   const tarih = new Date(a.date || Date.now()).toLocaleString("tr-TR");
   const hucre = (uid, i) => {
-    const x = d(i, uid);
-    if (!x) return `<td class="h-bos" title="Cevap vermedi">–</td>`;
-    return `<td class="${x.ok ? "h-dogru" : "h-yanlis"}" title="${esc(sorular[i].options[x.c])} · ${(x.ms / 1000).toFixed(1)} sn · ${x.pts} puan">${HARF[x.c]} ${x.ok ? "✔" : "✘"}</td>`;
+    const x = d(i, uid), s = sk(i, uid);
+    const isaret = s ? ` <sup class="sekme-isaret">⚠</sup>` : "", not = s ? ` · ⚠ ${s.n} kez sekme değiştirdi (${Math.round((s.ms || 0) / 1000)} sn)` : "";
+    if (!x) return `<td class="h-bos" title="Cevap vermedi${not}">–${isaret}</td>`;
+    return `<td class="${x.ok ? "h-dogru" : "h-yanlis"}" title="${esc(sorular[i].options[x.c])} · ${(x.ms / 1000).toFixed(1)} sn · ${x.pts} puan${not}">${HARF[x.c]} ${x.ok ? "✔" : "✘"}${isaret}</td>`;
   };
   const analiz = sorular.map((s, i) => {
     let dog = 0, cev = 0; liste.forEach(p => { const x = d(i, p.uid); if (x) { cev++; if (x.ok) dog++; } });
@@ -875,13 +955,13 @@ function raporCiz(a, canli = false) {
     <div class="yazdir-baslik"><h1>${esc(a.title)}</h1><p>${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı · ${sorular.length} soru</p></div>
     ${podyumHtml(liste)}
     <div class="card"><h2>🏅 Sıralama</h2><p class="muted ekranda">${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı</p>
-      <table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Yanlış</th><th>Boş</th><th>Süre (sn)</th></tr></thead>
+      <table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Yanlış</th><th>Boş</th><th>Süre (sn)</th><th title="Soru sırasında sekme/uygulama değiştirme sayısı">⚠️ Sekme</th></tr></thead>
       <tbody>${liste.map((p, i) => { let cev = 0; sorular.forEach((_, j) => { if (d(j, p.uid)) cev++; });
-        return `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0}</td><td>${cev - (p.correct || 0)}</td><td>${sorular.length - cev}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td></tr>`; }).join("") ||
-        `<tr><td colspan="7">Katılımcı yok.</td></tr>`}</tbody></table>
+        return `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0}</td><td>${cev - (p.correct || 0)}</td><td>${sorular.length - cev}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td><td>${skT(p.uid) ? `<b class="sekme-isaret">⚠️ ${skT(p.uid)}</b>` : "–"}</td></tr>`; }).join("") ||
+        `<tr><td colspan="8">Katılımcı yok.</td></tr>`}</tbody></table>
       <p class="muted">Eşit puanda, doğru cevaplarını daha kısa toplam sürede veren öne geçer.</p></div>
     <div class="card sayfa-kir"><h2>📋 Öğrenci Cevapları</h2>
-      <p class="muted">Harf = öğrencinin seçtiği şık · <span class="h-dogru" style="padding:2px 6px">✔ doğru</span> <span class="h-yanlis" style="padding:2px 6px">✘ yanlış</span> – boş. Ayrıntı için hücrenin üzerine gelin.</p>
+      <p class="muted">⚠ = o soruda sekme/uygulama değiştirdi · Harf = öğrencinin seçtiği şık · <span class="h-dogru" style="padding:2px 6px">✔ doğru</span> <span class="h-yanlis" style="padding:2px 6px">✘ yanlış</span> – boş. Ayrıntı için hücrenin üzerine gelin.</p>
       <div class="tablo-kaydir"><table class="detay"><thead><tr><th>Sıra</th><th>Ad</th>${sorular.map((s, i) => `<th title="${esc(s.text)}">S${i + 1}<br><small>${HARF[s.correct]}</small></th>`).join("")}<th>Puan</th></tr></thead>
       <tbody>${liste.map((p, i) => `<tr><td>${i + 1}</td><td style="text-align:left"><b>${esc(p.name)}</b></td>${sorular.map((_, j) => hucre(p.uid, j)).join("")}<td><b>${p.score || 0}</b></td></tr>`).join("")}</tbody></table></div>
       <p class="muted">Sütun başlığındaki küçük harf, o sorunun doğru cevabıdır.</p></div>
@@ -905,14 +985,14 @@ function raporCiz(a, canli = false) {
 }
 
 function csvYap(a) {
-  const { sorular, d, liste } = raporVerisi(a);
+  const { sorular, d, sk, skT, liste } = raporVerisi(a);
   const q = h => `"${String(h ?? "").replace(/"/g, '""')}"`;
   const satir = [[a.title], ["Tarih", new Date(a.date || Date.now()).toLocaleString("tr-TR")], [],
-    ["Sıra", "Ad", "Puan", "Doğru", "Yanlış", "Boş", "Süre (sn)", ...sorular.map((_, i) => "S" + (i + 1))]];
+    ["Sıra", "Ad", "Puan", "Doğru", "Yanlış", "Boş", "Süre (sn)", "Sekme Değiştirme", ...sorular.map((_, i) => "S" + (i + 1))]];
   liste.forEach((p, i) => {
     let cev = 0;
-    const h = sorular.map((s, j) => { const x = d(j, p.uid); if (!x) return "-"; cev++; return `${HARF[x.c]} ${x.ok ? "✔" : "✘"} (${(x.ms / 1000).toFixed(1).replace(".", ",")} sn)`; });
-    satir.push([i + 1, p.name, p.score || 0, p.correct || 0, cev - (p.correct || 0), sorular.length - cev, ((p.time || 0) / 1000).toFixed(1).replace(".", ","), ...h]);
+    const h = sorular.map((s, j) => { const x = d(j, p.uid), u = sk(j, p.uid) ? " ⚠" : ""; if (!x) return "-" + u; cev++; return `${HARF[x.c]} ${x.ok ? "✔" : "✘"} (${(x.ms / 1000).toFixed(1).replace(".", ",")} sn)${u}`; });
+    satir.push([i + 1, p.name, p.score || 0, p.correct || 0, cev - (p.correct || 0), sorular.length - cev, ((p.time || 0) / 1000).toFixed(1).replace(".", ","), skT(p.uid), ...h]);
   });
   satir.push([], ["Soru", "Metin", "A", "B", "C", "D", "Doğru Cevap", "Doğru Sayısı"]);
   sorular.forEach((s, i) => {
@@ -930,6 +1010,7 @@ function indir(ad, icerik, tur) {
 
 async function odayiSil(kod) {
   await D.update(D.ref(db), { [`rooms/${kod}`]: null, [`keys/${kod}`]: null, [`answers/${kod}`]: null, [`players/${kod}`]: null });
+  D.remove(D.ref(db, `flags/${kod}`)).catch(() => {});
 }
 
 function tik() {
@@ -948,7 +1029,7 @@ function tik() {
       if (el) el.textContent = Math.ceil(kalan / 1000);
       if (bar) bar.style.width = Math.min(100, kalan / (r.qEnd - r.qStart) * 100) + "%";
     }
-    const n = Object.keys(G.players).length;
+    const n = Object.keys(onayli()).length;
     if (!G.kilit && (now > r.qEnd + 800 || (n > 0 && G.cevapSay >= n && now >= r.qStart))) soruKapat();
   }
   if (r.status === "closed" && !G.kilit) soruKapat();
@@ -981,6 +1062,7 @@ async function soruKapat() {
     const cevap = aS.val() || {}, oyuncu = pS.val() || {};
     const sure = q.duration * 1000, sayim = q.options.map(() => 0), u = {}, hizlilar = [];
     for (const [uid, p] of Object.entries(oyuncu)) {
+      if (r.onay && !p.ok) continue;
       const a = cevap[uid];
       let ok = false, pts = 0, gecen = 0;
       if (a && typeof a.c === "number") {

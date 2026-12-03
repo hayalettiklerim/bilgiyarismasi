@@ -27,8 +27,8 @@
         ".read": "auth != null",
         ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
         "$uid": {
-          ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('rooms').child($kod).child('status').exists() && root.child('rooms').child($kod).child('status').val() != 'finished'",
-          ".validate": "newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 24 && (data.exists() || (!newData.child('score').exists() && !newData.child('correct').exists() && !newData.child('time').exists() && !newData.child('last').exists()))"
+          ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('rooms').child($kod).child('status').exists() && root.child('rooms').child($kod).child('status').val() != 'finished' && !root.child('rooms').child($kod).child('ban').child($uid).exists()",
+          ".validate": "newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 24 && (data.exists() || (!newData.child('score').exists() && !newData.child('correct').exists() && !newData.child('time').exists() && !newData.child('last').exists() && !newData.child('ok').exists()))"
         }
       }
     },
@@ -38,8 +38,20 @@
         ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
         "$soru": {
           "$uid": {
-            ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('players').child($kod).child($uid).exists() && root.child('rooms').child($kod).child('status').val() == 'question' && root.child('rooms').child($kod).child('currentKey').val() == $soru && now >= root.child('rooms').child($kod).child('qStart').val() - 1000 && now <= root.child('rooms').child($kod).child('qEnd').val() + 1500",
+            ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('players').child($kod).child($uid).exists() && root.child('rooms').child($kod).child('status').val() == 'question' && root.child('rooms').child($kod).child('currentKey').val() == $soru && now >= root.child('rooms').child($kod).child('qStart').val() - 1000 && now <= root.child('rooms').child($kod).child('qEnd').val() + 1500 && (root.child('rooms').child($kod).child('onay').val() != true || root.child('players').child($kod).child($uid).child('ok').val() == true)",
             ".validate": "newData.hasChildren(['c', 't']) && newData.child('c').isNumber() && newData.child('t').val() == now"
+          }
+        }
+      }
+    },
+    "flags": {
+      "$kod": {
+        ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+        ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+        "$uid": {
+          "$soru": {
+            ".write": "auth != null && auth.uid == $uid && root.child('players').child($kod).child($uid).exists()",
+            ".validate": "newData.hasChildren(['n', 'ms']) && newData.child('n').isNumber() && newData.child('ms').isNumber() && newData.child('n').val() <= 1000"
           }
         }
       }

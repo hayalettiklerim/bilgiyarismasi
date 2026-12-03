@@ -31,6 +31,9 @@ Sınıf içinde **aynı anda**, **süreli** ve **sıralamalı** bilgi yarışmas
 - 🚪 **Oda açma:** 6 haneli kod, link ve **QR kod** ile katılım. Bekleme ekranında katılanlar canlı görünür.
 - ⏰ **Zamanlı başlangıç:** Belirlenen saatte yarışma kendiliğinden başlar.
 - 🔀 **Ayarlar:** Soru ve şık karıştırma, hız puanı açma/kapatma, otomatik ilerleme.
+- 🛂 **Katılım onayı:** Öğrenciler öğretmen onaylamadan yarışamaz. Reddedilen kişi o cihazdan tekrar katılamaz. Geç gelenler yarışma sırasında da onaylanabilir.
+- 🚫 **Uygunsuz ad filtresi:** Kaba ve hakaret içeren adlar engellenir, "5ik" ya da "s.i.k" gibi gizlenmiş yazımlar da yakalanır.
+- ⚠️ **Sekme değiştirme takibi:** Soru sırasında başka sekmeye ya da uygulamaya geçen öğrenci tahtada ve raporda işaretlenir. Öğrenciler bu takip konusunda bilgilendirilir.
 - 📊 **Canlı takip:** Kaç kişinin cevapladığı, her şıkkı kaç kişinin seçtiği, ara sıralama.
 
 ### Sonuçlar
@@ -111,7 +114,7 @@ Her satır bir sorudur. Sütunların sırası şöyle:
 - **Barındırma:** GitHub Pages
 - **Gerçek zamanlı veri:** Firebase Realtime Database (ücretsiz Spark planı)
 - **Giriş:** Firebase Authentication. Öğrenciler anonim, öğretmen e-posta/şifre ile girer.
-- **Güvenlik:** Doğru cevaplar süre bitmeden öğrencilere gönderilmez. Süre dolduktan sonra gelen cevaplar ve başkası adına verilen cevaplar sunucu kurallarıyla engellenir. Süre, öğrencinin cihaz saatine göre değil **sunucu saatine** göre tutulur.
+- **Güvenlik:** Onaysız ve engellenmiş kullanıcılar sunucu kurallarıyla durdurulur. Doğru cevaplar süre bitmeden öğrencilere gönderilmez. Süre dolduktan sonra gelen cevaplar ve başkası adına verilen cevaplar sunucu kurallarıyla engellenir. Süre, öğrencinin cihaz saatine göre değil **sunucu saatine** göre tutulur.
 - **Matematik yazımı:** [KaTeX](https://katex.org). İfadeler `$...$` arasına yazılır.
 - **Kapasite:** Ücretsiz planda aynı anda yaklaşık 95 katılımcı.
 - Kurulum gerektirmez. Tarayıcıda çalışır (Chrome, Edge, Safari, Firefox; telefon ve akıllı tahta dahil).

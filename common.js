@@ -107,3 +107,39 @@ document.addEventListener("click", e => {
   d.className = "buyut"; d.innerHTML = `<img src="${img.src}" alt=""><span>Kapatmak için dokunun</span>`;
   document.body.appendChild(d);
 });
+
+// ---- Uygunsuz ad filtresi
+const sadelestir = s => String(s || "").toLocaleLowerCase("tr")
+  .replace(/[0134578@$€]/g, c => ({ 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b", "@": "a", "$": "s", "€": "e" }[c]))
+  .replace(/[ıîì]/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g").replace(/[üû]/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").replace(/[âà]/g, "a")
+  .replace(/(.)\1+/g, "$1");
+// Kelimenin içinde geçmesi yeterli olanlar (uzun, başka kelimeyle karışmayan kökler)
+const YASAK_KOK = ["orospu", "orspu", "kahpe", "pezeven", "yarrak", "dalyarak", "sikis", "sikik", "siktir", "sikerim", "sikeyim", "sikiyim", "sikim",
+  "sokarim", "sokayim", "amcik", "aminak", "aminako", "aminakoy", "anasini", "ananisik", "ananiz", "bacini", "gotveren", "gotune", "gotunu", "yavsak",
+  "kaltak", "fahise", "surtuk", "gerizekali", "dangalak", "serefsiz", "pezevenk", "kerhane", "godos", "gavat", "ibnetor", "puseng",
+  "fuck", "bitch", "shit", "porno", "nigga", "nigger", "penis", "vajina", "dildo", "hitler"].map(sadelestir);
+// Ancak tek başına kelime olarak yasak olanlar (isimlerin içinde geçebilecek kısa kelimeler)
+const YASAK_KELIME = ["sik", "sg", "amk", "aq", "mk", "oc", "got", "pic", "am", "bok", "mal", "salak", "aptal", "esek", "hiyar", "angut", "ibne",
+  "pust", "yarak", "sikko", "pezo", "sex", "seks", "dick", "ass", "gay", "lez", "oe", "pic", "kopek", "domuz", "ayi", "inek", "keko", "dangoz", "embesil"].map(sadelestir);
+
+export function adKontrol(ad) {
+  const a = String(ad || "").trim();
+  if (a.length < 2) return "Adın en az 2 harf olmalı.";
+  if ((a.match(/\p{L}/gu) || []).length < 2) return "Adında en az 2 harf olmalı.";
+  if (/(https?:|www\.|\.com)/i.test(a)) return "Ad olarak bağlantı yazılamaz.";
+  if (/(.)\1{3,}/u.test(a)) return "Lütfen gerçek adını yaz.";
+  const n = sadelestir(a), parca = n.split(/[^a-z]+/).filter(Boolean), bitisik = parca.join("");
+  // "s.i.k" gibi harf harf ayrılmış yazımları birleştir
+  const kelimeler = [];
+  parca.forEach((k, i) => { if (k.length === 1 && i > 0 && parca[i - 1].length === 1) kelimeler[kelimeler.length - 1] += k; else kelimeler.push(k); });
+  kelimeler.push(...parca);
+  if (YASAK_KOK.some(k => bitisik.includes(k)) || kelimeler.some(k => YASAK_KELIME.includes(k)))
+    return "Bu ad uygun değil. Lütfen gerçek adını yaz.";
+  return "";
+}
+
+// Onaylı oyuncular (oda onay istemiyorsa herkes)
+export function onayliOyuncular(oda, oyuncular) {
+  if (!oda || !oda.onay) return oyuncular || {};
+  return Object.fromEntries(Object.entries(oyuncular || {}).filter(([, p]) => p.ok));
+}
