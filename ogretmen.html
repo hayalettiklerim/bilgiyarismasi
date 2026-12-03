@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Öğretmen Paneli · Bilgi Yarışması</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
+
+<script type="module">
+import { ayarTamam, auth, db, A, D, OGRETMEN, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml } from "./common.js";
+
+const $app = document.getElementById("app");
+const goster = h => { $app.innerHTML = h; window.scrollTo(0, 0); };
+const $ = id => document.getElementById(id);
+
+let kullanici = null, kutuphane = {}, abKutuphane = null, duzenlenen = null;
+let G = null; // aktif yarışma
+
+const ORNEK = {
+  title: "Bilişim Teknolojileri — Örnek Yarışma",
+  questions: [
+    { text: "Bilgisayarın beyni olarak bilinen donanım hangisidir?", options: ["RAM", "İşlemci (CPU)", "Ekran kartı", "Sabit disk"], correct: 1, duration: 20 },
+    { text: "Aşağıdakilerden hangisi bir GİRİŞ birimidir?", options: ["Yazıcı", "Hoparlör", "Klavye", "Monitör"], correct: 2, duration: 15 },
+    { text: "Güçlü bir şifrede hangisi BULUNMAMALIDIR?", options: ["Büyük harf", "Doğum tarihi", "Rakam", "Özel karakter"], correct: 1, duration: 20 },
+    { text: "1 bayt kaç bitten oluşur?", options: ["4", "8", "16", "1024"], correct: 1, duration: 15 },
+    { text: "Bilgisayar kapatılınca içindeki bilgiler silinen bellek hangisidir?", options: ["RAM", "SSD", "Flash bellek", "Sabit disk"], correct: 0, duration: 20 },
+    { text: "Aşağıdakilerden hangisi bir işletim sistemidir?", options: ["Pardus", "Excel", "Chrome", "Scratch"], correct: 0, duration: 20 }
+  ]
+};
+
+// ------------------------------------------------------------------ GİRİŞ
+if (!ayarTamam) goster(kurulumUyarisi());
+else {
+  A.onAuthStateChanged(auth, u => {
+    if (u && !u.isAnonymous) { kullanici = u; anaSayfa(); }
+    else { kullanici = null; girisEkrani(); }
+  });
+}
+
+function girisEkrani(mesaj = "") {
+  goster(`<div class="card narrow">
+    <div class="logo">👩‍🏫</div><h1 class="center">Öğretmen Girişi</h1>
+    <label>E-posta</label><input id="ep" type="email" value="${esc(OGRETMEN)}">
+    <label>Şifre</label><input id="sf" type="password" placeholder="Firebase'de oluşturduğunuz şifre">
+    <button id="gir" class="btn big">Giriş Yap</button>
+    <p id="msg" class="msg center">${esc(mesaj)}</p>
+    <p class="muted center"><a href="index.html">Öğrenci giriş sayfası</a></p></div>`);
+  const gir = async () => {
+    $("gir").disabled = true;
+    try { await A.signInWithEmailAndPassword(auth, $("ep").value.trim(), $("sf").value); }
+    catch (e) {
+      $("msg").textContent = /invalid|wrong|user-not-found/.test(e.code) ? "E-posta ya da şifre hatalı." : "Giriş yapılamadı: " + e.code;
+      $("gir").disabled = false;
+    }
+  };
+  $("gir").onclick = gir;
+  $("sf").addEventListener("keydown", e => { if (e.key === "Enter") gir(); });
+}
+
+function ustBar(baslik = "Öğretmen Paneli") {
+  return `<div class="topbar"><h2 style="margin:0">🏆 ${baslik}</h2>
+    <div class="satir"><span class="muted" style="color:#ddd">${esc(kullanici.email)}</span>
+    <button id="cikis" class="btn ghost sm">Çıkış</button></div></div>`;
+}
+function cikisBagla() { const b = $("cikis"); if (b) b.onclick = () => A.signOut(auth); }
+
+// ------------------------------------------------------------------ ANA SAYFA
+function anaSayfa() {
+  oyunuBirak();
+  const yanlisHesap = kullanici.email.toLowerCase() !== OGRETMEN;
+  goster(ustBar() + `
+    ${yanlisHesap ? `<div class="uyari">⚠️ <b>${esc(kullanici.email)}</b> hesabı firebase-config.js dosyasında öğretmen olarak tanımlı değil (<b>${esc(OGRETMEN)}</b>). Kayıt ve yarışma işlemleri çalışmayacaktır.</div>` : ""}
+    <div id="devam"></div>
+    <div class="card">
+      <div class="satir" style="justify-content:space-between"><h2 style="margin:0">Yarışmalarım</h2>
+        <button id="yeni" class="btn">+ Yeni Yarışma</button></div>
+      <div id="liste" class="quizler" style="margin-top:14px"><div class="spinner"></div></div>
+    </div>`);
+  cikisBagla();
+  $("yeni").onclick = () => duzenle({ title: "", questions: [bosSoru()] });
+  abKutuphane && abKutuphane();
+  abKutuphane = D.onValue(D.ref(db, "library"), s => { kutuphane = s.val() || {}; listeCiz(); },
+    e => { $("liste").innerHTML = `<p class="msg">Veriler okunamadı (${esc(e.code || e.message)}). Kuralları ve öğretmen e-postasını kontrol edin.</p>`; });
+  devamKontrol();
+}
+
+async function devamKontrol() {
+  const kod = localStorage.getItem("by_aktif");
+  if (!kod) return;
+  try {
+    const r = (await D.get(D.ref(db, `rooms/${kod}`))).val();
+    if (!r || r.status === "finished") { localStorage.removeItem("by_aktif"); return; }
+    const kutu = $("devam"); if (!kutu) return;
+    kutu.innerHTML = `<div class="uyari satir" style="justify-content:space-between">
+      <span>▶ Devam eden bir yarışma var: <b>${esc(r.title)}</b> (Oda ${esc(kod)})</span>
+      <span class="satir"><button id="dvm" class="btn sm green">Devam et</button><button id="kpt" class="btn sm red">Bitir</button></span></div>`;
+    $("dvm").onclick = async () => {
+      const k = (await D.get(D.ref(db, `keys/${kod}`))).val();
+      if (!k) return alert("Yarışma verisi bulunamadı.");
+      oyunBaslat(kod, { title: k.title, questions: k.questions, settings: k.settings || {} });
+    };
+    $("kpt").onclick = async () => {
+      await D.update(D.ref(db, `rooms/${kod}`), { status: "finished", question: null });
+      localStorage.removeItem("by_aktif"); kutu.innerHTML = "";
+    };
+  } catch (e) { /* yoksay */ }
+}
+
+function listeCiz() {
+  const el = $("liste"); if (!el) return;
+  const ogeler = Object.entries(kutuphane).sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0));
+  if (!ogeler.length) {
+    el.innerHTML = `<div><p>Henüz yarışma yok.</p><button id="ornek" class="btn ghost">Örnek yarışmayı ekle</button></div>`;
+    $("ornek").onclick = () => kaydet(JSON.parse(JSON.stringify(ORNEK)), true);
+    return;
+  }
+  el.innerHTML = ogeler.map(([id, q]) => `<div class="quiz">
+      <h3>${esc(q.title)}</h3><span class="muted">${(q.questions || []).length} soru</span>
+      <button class="btn green" data-act="baslat" data-id="${id}">▶ Yarışmayı Başlat</button>
+      <div class="satir"><button class="btn ghost sm" data-act="duzenle" data-id="${id}">✏️ Düzenle</button>
+      <button class="btn ghost sm" data-act="kopya" data-id="${id}">📄 Kopyala</button>
+      <button class="btn ghost sm" data-act="sil" data-id="${id}">🗑 Sil</button></div></div>`).join("");
+  el.querySelectorAll("button[data-act]").forEach(b => b.onclick = () => {
+    const id = b.dataset.id, q = JSON.parse(JSON.stringify(kutuphane[id]));
+    q.id = id; q.questions = Object.values(q.questions || {});
+    q.questions.forEach(s => s.options = Array.from({ length: 4 }, (_, j) => (s.options || [])[j] || ""));
+    if (b.dataset.act === "baslat") baslatAyarlari(q);
+    if (b.dataset.act === "duzenle") duzenle(q);
+    if (b.dataset.act === "kopya") { delete q.id; q.title += " (kopya)"; kaydet(q, true); }
+    if (b.dataset.act === "sil" && confirm(`"${q.title}" silinsin mi?`)) D.remove(D.ref(db, "library/" + id));
+  });
+}
+
+async function kaydet(q, sessiz = false) {
+  const id = q.id || D.push(D.ref(db, "library")).key;
+  const veri = { title: q.title.trim() || "Adsız yarışma", updatedAt: Date.now(),
+    questions: q.questions.map(s => ({ text: s.text, options: s.options.map(o => o || ""), correct: s.correct, duration: s.duration })) };
+  try { await D.set(D.ref(db, "library/" + id), veri); q.id = id; if (!sessiz) anaSayfa(); }
+  catch (e) { alert("Kaydedilemedi: " + (e.code || e.message)); }
+}
+
+// ------------------------------------------------------------------ DÜZENLEYİCİ
+const bosSoru = () => ({ text: "", options: ["", "", "", ""], correct: 0, duration: 20 });
+const SURELER = [5, 10, 15, 20, 30, 45, 60, 90, 120];
+
+function duzenle(q) {
+  oyunuBirak();
+  duzenlenen = q;
+  goster(ustBar("Yarışma Düzenle") + `<div class="card">
+    <label>Yarışmanın adı</label><input id="baslik" value="${esc(q.title)}" placeholder="Örn: 6. Sınıf Bilişim — 1. Ünite">
+    <div class="satir" style="margin-top:12px">
+      <button id="toplu" class="btn ghost sm">📋 Toplu soru yapıştır</button>
+      <button id="disa" class="btn ghost sm">⬇ Dosyaya kaydet (JSON)</button>
+      <label class="btn ghost sm" style="margin:0">⬆ Dosyadan yükle<input id="ice" type="file" accept=".json" hidden></label>
+    </div>
+    <div id="topluKutu" hidden style="margin-top:12px">
+      <p class="muted">Her soruyu boş bir satırla ayırın. İlk satır soru, alttaki satırlar şıklardır (en fazla 4). Doğru şıkkın başına <b>*</b> koyun.</p>
+      <textarea id="topluMetin" style="min-height:160px" placeholder="Türkiye'nin başkenti neresidir?&#10;İstanbul&#10;*Ankara&#10;İzmir&#10;&#10;2 + 2 kaçtır?&#10;3&#10;*4"></textarea>
+      <button id="topluEkle" class="btn sm" style="margin-top:8px">Soruları ekle</button>
+    </div></div>
+    <div id="sorular"></div>
+    <div class="card satir" style="justify-content:space-between">
+      <button id="ekle" class="btn ghost">+ Soru ekle</button>
+      <span class="satir"><button id="vazgec" class="btn ghost">Vazgeç</button><button id="kaydet" class="btn green">💾 Kaydet</button></span>
+      <p id="hata" class="msg" style="width:100%"></p>
+    </div>`);
+  cikisBagla();
+  sorulariCiz();
+  $("baslik").oninput = e => q.title = e.target.value;
+  $("ekle").onclick = () => { q.questions.push(bosSoru()); sorulariCiz(); window.scrollTo(0, document.body.scrollHeight); };
+  $("vazgec").onclick = anaSayfa;
+  $("kaydet").onclick = () => { const h = dogrula(q); if (h) return $("hata").textContent = h; kaydet(q); };
+  $("toplu").onclick = () => $("topluKutu").hidden = !$("topluKutu").hidden;
+  $("topluEkle").onclick = () => {
+    const yeni = topluCoz($("topluMetin").value);
+    if (!yeni.length) return alert("Soru bulunamadı. Biçimi kontrol edin.");
+    q.questions = q.questions.filter(s => s.text.trim()).concat(yeni);
+    $("topluMetin").value = ""; $("topluKutu").hidden = true; sorulariCiz();
+  };
+  $("disa").onclick = () => {
+    const blob = new Blob([JSON.stringify({ title: q.title, questions: q.questions }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+    a.download = (q.title || "yarisma").replace(/[^\wçğıöşüÇĞİÖŞÜ -]/g, "") + ".json"; a.click();
+  };
+  $("ice").onchange = async e => {
+    try {
+      const v = JSON.parse(await e.target.files[0].text());
+      q.title = v.title || q.title; $("baslik").value = q.title;
+      q.questions = (v.questions || []).map(s => ({ text: s.text || "", options: Array.from({ length: 4 }, (_, j) => (s.options || [])[j] || ""),
+        correct: +s.correct || 0, duration: +s.duration || 20 }));
+      sorulariCiz();
+    } catch (err) { alert("Dosya okunamadı."); }
+  };
+}
+
+function sorulariCiz() {
+  const q = duzenlenen, el = $("sorular");
+  el.innerHTML = q.questions.map((s, i) => `<div class="card qcard" data-i="${i}">
+    <div class="qcard-h"><b>Soru ${i + 1}</b>
+      <select data-f="duration">${SURELER.map(t => `<option value="${t}" ${s.duration == t ? "selected" : ""}>⏱ ${t} sn</option>`).join("")}</select>
+      <span class="bosluk"></span>
+      <button class="btn ghost sm" data-act="yukari" title="Yukarı">↑</button>
+      <button class="btn ghost sm" data-act="asagi" title="Aşağı">↓</button>
+      <button class="btn ghost sm" data-act="sil" title="Sil">🗑</button></div>
+    <textarea data-f="text" placeholder="Soruyu yazın">${esc(s.text)}</textarea>
+    <div class="opts">${[0, 1, 2, 3].map(j => `<label class="opt c${j}">
+      <input type="radio" name="d${i}" data-f="correct" value="${j}" ${s.correct === j ? "checked" : ""} title="Doğru cevap">
+      <span class="shape">${SEKIL[j]}</span>
+      <input type="text" data-f="opt" data-j="${j}" value="${esc(s.options[j])}" placeholder="${j < 2 ? "Şık (zorunlu)" : "Şık (isteğe bağlı)"}"></label>`).join("")}</div>
+    <small class="muted">Doğru şıkkın solundaki yuvarlağı işaretleyin.</small></div>`).join("");
+  el.oninput = el.onchange = e => {
+    const kart = e.target.closest(".qcard"); if (!kart) return;
+    const s = q.questions[+kart.dataset.i], f = e.target.dataset.f;
+    if (f === "text") s.text = e.target.value;
+    if (f === "opt") s.options[+e.target.dataset.j] = e.target.value;
+    if (f === "correct") s.correct = +e.target.value;
+    if (f === "duration") s.duration = +e.target.value;
+  };
+  el.onclick = e => {
+    const b = e.target.closest("button[data-act]"); if (!b) return;
+    const i = +b.closest(".qcard").dataset.i, L = q.questions;
+    if (b.dataset.act === "sil") { if (L.length > 1 || confirm("Son soru silinsin mi?")) L.splice(i, 1); }
+    if (b.dataset.act === "yukari" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+    if (b.dataset.act === "asagi" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+    sorulariCiz();
+  };
+}
+
+function topluCoz(metin) {
+  return metin.replace(/\r/g, "").split(/\n\s*\n/).map(blok => {
+    const satir = blok.split("\n").map(s => s.trim()).filter(Boolean);
+    if (satir.length < 3) return null;
+    const s = bosSoru();
+    s.text = satir[0].replace(/^\d+\s*[.)-]\s*/, "");
+    satir.slice(1, 5).forEach((o, j) => {
+      if (o.startsWith("*")) { s.correct = j; o = o.slice(1).trim(); }
+      s.options[j] = o.replace(/^[A-Da-d]\s*[.)]\s*/, "");
+    });
+    return s;
+  }).filter(Boolean);
+}
+
+function dogrula(q) {
+  if (!q.questions.length) return "En az bir soru ekleyin.";
+  for (let i = 0; i < q.questions.length; i++) {
+    const s = q.questions[i];
+    if (!s.text.trim()) return `Soru ${i + 1}: soru metni boş.`;
+    if (s.options.filter(o => o.trim()).length < 2) return `Soru ${i + 1}: en az iki şık yazın.`;
+    if (!String(s.options[s.correct] || "").trim()) return `Soru ${i + 1}: işaretlenen doğru şık boş.`;
+  }
+  return "";
+}
+
+// ------------------------------------------------------------------ BAŞLATMA AYARLARI
+function baslatAyarlari(q) {
+  const h = dogrula(q);
+  if (h) { alert(h + "\nÖnce yarışmayı düzenleyin."); return duzenle(q); }
+  goster(ustBar("Yarışmayı Başlat") + `<div class="card narrow" style="max-width:560px">
+    <h2>${esc(q.title)}</h2><p class="muted">${q.questions.length} soru</p>
+    <label class="ayar"><input type="checkbox" id="hiz" checked> Hızlı cevaba daha çok puan (500–1000 arası)</label>
+    <label class="ayar"><input type="checkbox" id="kSoru"> Soruların sırasını karıştır</label>
+    <label class="ayar"><input type="checkbox" id="kSik"> Şıkların sırasını karıştır</label>
+    <label class="ayar"><input type="checkbox" id="oto" checked> Otomatik ilerle: cevabı <input type="number" id="goster" value="8" min="3" max="60"> sn gösterip sonraki soruya geç</label>
+    <label>Zamanlı başlangıç (isteğe bağlı)</label>
+    <input type="datetime-local" id="zaman">
+    <p class="muted">Boş bırakırsanız yarışmayı "Başlat" düğmesiyle siz başlatırsınız. Saat girerseniz o saatte kendiliğinden başlar (bu sayfa açık kalmalı).</p>
+    <button id="ac" class="btn big green">🚪 Odayı Aç</button>
+    <button id="geri" class="btn ghost" style="width:100%;margin-top:8px">Geri</button></div>`);
+  cikisBagla();
+  $("geri").onclick = anaSayfa;
+  $("ac").onclick = async () => {
+    $("ac").disabled = true;
+    const z = $("zaman").value ? new Date($("zaman").value).getTime() : null;
+    if (z && z < Date.now()) { alert("Seçtiğiniz saat geçmişte kaldı."); return $("ac").disabled = false; }
+    try {
+      await odaAc(q, { speedBonus: $("hiz").checked, shuffleQ: $("kSoru").checked, shuffleO: $("kSik").checked,
+        autoAdvance: $("oto").checked, revealSec: Math.max(3, +$("goster").value || 8) }, z);
+    } catch (e) { alert("Oda açılamadı: " + (e.code || e.message)); $("ac").disabled = false; }
+  };
+}
+
+const karistir = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+async function odaAc(q, ayar, startAt) {
+  let kod;
+  for (let t = 0; t < 15; t++) {
+    kod = String(Math.floor(100000 + Math.random() * 900000));
+    if (!(await D.get(D.ref(db, `rooms/${kod}`))).exists()) break;
+  }
+  let sorular = q.questions.map(s => {
+    let secenek = s.options.map((o, j) => ({ t: String(o || "").trim(), d: j === s.correct })).filter(o => o.t);
+    if (ayar.shuffleO) karistir(secenek);
+    return { text: s.text.trim(), options: secenek.map(o => o.t), correct: secenek.findIndex(o => o.d), duration: +s.duration || 20 };
+  });
+  if (ayar.shuffleQ) karistir(sorular);
+  await D.set(D.ref(db, `keys/${kod}`), { title: q.title, questions: sorular, settings: ayar });
+  await D.set(D.ref(db, `rooms/${kod}`), { title: q.title, status: "lobby", total: sorular.length,
+    createdAt: D.serverTimestamp(), startAt: startAt || null, speedBonus: !!ayar.speedBonus });
+  localStorage.setItem("by_aktif", kod);
+  oyunBaslat(kod, { title: q.title, questions: sorular, settings: ayar });
+}
+
+// ------------------------------------------------------------------ OYUN YÖNETİMİ
+function oyunuBirak() {
+  if (!G) return;
+  G.abs.forEach(f => f && f()); G.abCevap && G.abCevap(); clearInterval(G.sayac);
+  G = null;
+}
+
+function oyunBaslat(kod, veri) {
+  oyunuBirak();
+  abKutuphane && abKutuphane(); abKutuphane = null;
+  G = { kod, ...veri, room: null, players: {}, cevapSay: 0, cevapKey: null, abCevap: null, abs: [], kilit: false,
+        gorunum: "", ilerle: null, sayac: null };
+  G.questions = Object.values(G.questions || {}).map(s => ({ ...s, options: Object.values(s.options || {}) }));
+  const g = G;
+  g.abs.push(D.onValue(D.ref(db, `rooms/${kod}`), s => {
+    if (G !== g) return;
+    g.room = s.val();
+    if (!g.room) { localStorage.removeItem("by_aktif"); return anaSayfa(); }
+    if (g.room.status === "question" && g.cevapKey !== g.room.currentKey) cevaplariDinle(g.room.currentKey);
+    if (g.room.status !== "reveal") g.ilerle = null;
+    ciz();
+  }));
+  g.abs.push(D.onValue(D.ref(db, `players/${kod}`), s => {
+    if (G !== g) return;
+    g.players = s.val() || {};
+    oyuncuGuncelle();
+  }));
+  g.sayac = setInterval(tik, 200);
+}
+
+function cevaplariDinle(key) {
+  G.abCevap && G.abCevap();
+  G.cevapKey = key; G.cevapSay = 0;
+  G.abCevap = D.onValue(D.ref(db, `answers/${G.kod}/${key}`), s => {
+    if (!G) return;
+    G.cevapSay = s.size;
+    const el = $("cevapSay"); if (el) el.textContent = G.cevapSay;
+  });
+}
+
+const ogrenciLinki = () => new URL("index.html?oda=" + G.kod, location.href).href;
+
+function ciz(zorla = false) {
+  const r = G.room, d = r.status;
+  const g = d === "lobby" ? "lobi" : d === "finished" ? "son" : (d === "reveal" ? "cevap:" : "soru:") + r.currentKey;
+  if (g === G.gorunum && !zorla) return;
+  G.gorunum = g;
+  if (g === "lobi") lobiCiz();
+  else if (g === "son") sonucCiz();
+  else if (g.startsWith("cevap")) cevapCiz();
+  else soruCiz();
+}
+
+function lobiCiz() {
+  const link = ogrenciLinki();
+  goster(`<div class="topbar"><h2 style="margin:0">🏆 ${esc(G.title)} <span class="muted" style="color:#ccc">· ${G.questions.length} soru</span></h2>
+      <button id="kapat" class="btn ghost sm">Odayı kapat</button></div>
+    <div class="grid2">
+      <div class="card center">
+        <p>Öğrenciler bu adrese girsin:</p>
+        <div class="link" id="link">${esc(link)}</div>
+        <button id="kopyala" class="btn ghost sm" style="margin-top:8px">🔗 Linki kopyala</button>
+        <p style="margin-bottom:0">Oda kodu</p><div class="kod">${esc(G.kod)}</div>
+        <img alt="QR kod" width="220" height="220" style="max-width:100%" src="https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(link)}">
+      </div>
+      <div class="card center">
+        <h2>Yarışmacılar: <span id="oyuncuSay">0</span></h2>
+        <div id="oyuncular" class="chips"><p class="muted">Henüz kimse katılmadı…</p></div>
+        <div id="geriSay" class="countdown"></div>
+        <button id="basla" class="btn big green">▶ Yarışmayı Başlat</button>
+        <p class="muted">Bir ismin yanındaki × ile o kişiyi çıkarabilirsiniz.</p>
+      </div></div>`);
+  $("kopyala").onclick = () => navigator.clipboard?.writeText(link).then(() => $("kopyala").textContent = "✔ Kopyalandı");
+  $("basla").onclick = () => {
+    if (!Object.keys(G.players).length && !confirm("Henüz katılan yok. Yine de başlatılsın mı?")) return;
+    soruBaslat(0);
+  };
+  $("kapat").onclick = async () => {
+    if (!confirm("Oda kapatılsın mı? Öğrencilerin bağlantısı kesilir.")) return;
+    await odayiSil(G.kod); localStorage.removeItem("by_aktif"); anaSayfa();
+  };
+  $("oyuncular").onclick = e => {
+    const b = e.target.closest("button[data-uid]");
+    if (b && confirm(`${b.dataset.ad} yarışmadan çıkarılsın mı?`)) D.remove(D.ref(db, `players/${G.kod}/${b.dataset.uid}`));
+  };
+  oyuncuGuncelle();
+}
+
+function oyuncuGuncelle() {
+  if (!G) return;
+  const n = Object.keys(G.players).length;
+  ["oyuncuSay", "oyuncuSay2"].forEach(id => { const el = $(id); if (el) el.textContent = n; });
+  const el = $("oyuncular");
+  if (el && n) el.innerHTML = sirala(G.players).sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0))
+    .map(p => `<span class="chip">${esc(p.name)}<button data-uid="${p.uid}" data-ad="${esc(p.name)}" title="Çıkar">×</button></span>`).join("");
+  const lider = $("lider");
+  if (lider) lider.innerHTML = liderHtml(10);
+}
+
+function liderHtml(adet) {
+  return `<ul class="lider">${sirala(G.players).slice(0, adet).map((p, i) =>
+    `<li><span class="no">${i + 1}</span>${esc(p.name)}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
+}
+
+function soruCiz() {
+  const r = G.room, q = G.questions[r.index];
+  goster(`<div class="topbar">
+      <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
+      <span class="sayac-kutu">✋ <span id="cevapSay">${G.cevapSay}</span> / <span id="oyuncuSay2">${Object.keys(G.players).length}</span> cevap</span>
+      <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Oda ${esc(G.kod)}</span>
+      <button id="erken" class="btn ghost sm">⏹ Süreyi bitir</button></div>
+    <div class="bar"><div id="bar"></div></div>
+    <div class="qtext proj">${esc(q.text)}</div>
+    <div id="kalan" class="timer-big"></div>
+    <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j}"><span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></div>`).join("")}</div>`);
+  $("erken").onclick = () => { if (!G.kilit) soruKapat(); };
+}
+
+function cevapCiz() {
+  const r = G.room, q = G.questions[r.index], son = r.index >= G.questions.length - 1;
+  const say = r.reveal?.counts || [], dogru = r.reveal?.correct;
+  goster(`<div class="topbar">
+      <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
+      <span class="sayac-kutu" id="otoSay"></span></div>
+    <div class="qtext">${esc(q.text)}</div>
+    <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j} ${j === dogru ? "dogru" : "soluk"}">
+      <span class="shape">${j === dogru ? "✔" : SEKIL[j]}</span><span>${esc(o)}</span><span class="say">${say[j] || 0} kişi</span></div>`).join("")}</div>
+    <div class="card" style="margin-top:16px"><h2>📊 Sıralama</h2><div id="lider">${liderHtml(10)}</div>
+      <button id="ileri" class="btn big">${son ? "🏆 Sonuçları Göster" : "Sonraki Soru ➜"}</button></div>`);
+  $("ileri").onclick = () => { if (!G.kilit) sonraki(); };
+  ses("dogru");
+}
+
+function sonucCiz() {
+  const liste = sirala(G.players);
+  goster(`<div class="topbar"><h2 style="margin:0">🏁 ${esc(G.title)} — Sonuçlar</h2>
+      <div class="satir"><button id="csv" class="btn ghost sm">⬇ Excel (CSV)</button><button id="yazdir" class="btn ghost sm">🖨 Yazdır</button>
+      <button id="panel" class="btn ghost sm">Panele dön</button></div></div>
+    ${podyumHtml(liste)}
+    <div class="card"><table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Süre (sn)</th></tr></thead>
+      <tbody>${liste.map((p, i) => `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0} / ${G.questions.length}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td></tr>`).join("") ||
+      `<tr><td colspan="5">Katılımcı yok.</td></tr>`}</tbody></table>
+      <p class="muted">Eşit puanda, doğru cevaplarını daha kısa toplam sürede veren öne geçer.</p>
+      <button id="sil" class="btn red sm">🗑 Bu odanın verilerini sil</button></div>`);
+  ses("son"); konfeti();
+  $("panel").onclick = () => { localStorage.removeItem("by_aktif"); anaSayfa(); };
+  $("yazdir").onclick = () => print();
+  $("csv").onclick = () => {
+    const satirlar = [["Sıra", "Ad", "Puan", "Doğru", "Soru Sayısı", "Toplam Süre (sn)"]]
+      .concat(liste.map((p, i) => [i + 1, p.name, p.score || 0, p.correct || 0, G.questions.length, ((p.time || 0) / 1000).toFixed(1).replace(".", ",")]));
+    const csv = "﻿" + satirlar.map(s => s.map(h => `"${String(h).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `sonuclar-${G.kod}.csv`; a.click();
+  };
+  $("sil").onclick = async () => {
+    if (!confirm("Bu yarışmanın sonuçları kalıcı olarak silinsin mi? (Önce CSV indirmeniz önerilir.)")) return;
+    const k = G.kod; oyunuBirak(); await odayiSil(k); localStorage.removeItem("by_aktif"); anaSayfa();
+  };
+}
+
+async function odayiSil(kod) {
+  await D.update(D.ref(db), { [`rooms/${kod}`]: null, [`keys/${kod}`]: null, [`answers/${kod}`]: null, [`players/${kod}`]: null });
+}
+
+function tik() {
+  if (!G || !G.room) return;
+  const r = G.room, now = serverNow();
+  if (r.status === "lobby" && r.startAt) {
+    const el = $("geriSay"), kalan = r.startAt - now;
+    if (el) { const s = Math.max(0, Math.ceil(kalan / 1000)); el.textContent = `Otomatik başlangıç: ${Math.floor(s / 60)} dk ${s % 60} sn`; }
+    if (kalan <= 0 && !G.kilit) soruBaslat(0);
+  }
+  if (r.status === "question") {
+    const el = $("kalan"), bar = $("bar");
+    if (now < r.qStart) { if (el) el.textContent = "Hazır olun… " + Math.ceil((r.qStart - now) / 1000); }
+    else {
+      const kalan = Math.max(0, r.qEnd - now);
+      if (el) el.textContent = Math.ceil(kalan / 1000);
+      if (bar) bar.style.width = Math.min(100, kalan / (r.qEnd - r.qStart) * 100) + "%";
+    }
+    const n = Object.keys(G.players).length;
+    if (!G.kilit && (now > r.qEnd + 800 || (n > 0 && G.cevapSay >= n && now >= r.qStart))) soruKapat();
+  }
+  if (r.status === "closed" && !G.kilit) soruKapat();
+  if (r.status === "reveal" && G.settings.autoAdvance) {
+    if (!G.ilerle) G.ilerle = now + (G.settings.revealSec || 8) * 1000;
+    const el = $("otoSay"); if (el) el.textContent = "⏩ " + Math.max(0, Math.ceil((G.ilerle - now) / 1000)) + " sn sonra devam";
+    if (now >= G.ilerle && !G.kilit) sonraki();
+  }
+}
+
+async function soruBaslat(i) {
+  G.kilit = true;
+  try {
+    const q = G.questions[i], qStart = serverNow() + 3000;
+    await D.update(D.ref(db, `rooms/${G.kod}`), {
+      status: "question", index: i, currentKey: String(i), startAt: null, reveal: null,
+      question: { text: q.text, options: q.options, duration: q.duration },
+      qStart, qEnd: qStart + q.duration * 1000 });
+  } catch (e) { alert("Soru başlatılamadı: " + (e.code || e.message)); }
+  finally { if (G) G.kilit = false; }
+}
+
+async function soruKapat() {
+  const g = G; g.kilit = true;
+  try {
+    const r = g.room, k = r.currentKey, q = g.questions[r.index];
+    if (r.status === "question") await D.update(D.ref(db, `rooms/${g.kod}`), { status: "closed" });
+    if ((await D.get(D.ref(db, `keys/${g.kod}/scored/${k}`))).exists()) return;
+    const [aS, pS] = await Promise.all([D.get(D.ref(db, `answers/${g.kod}/${k}`)), D.get(D.ref(db, `players/${g.kod}`))]);
+    const cevap = aS.val() || {}, oyuncu = pS.val() || {};
+    const sure = q.duration * 1000, sayim = q.options.map(() => 0), u = {};
+    for (const [uid, p] of Object.entries(oyuncu)) {
+      const a = cevap[uid];
+      let ok = false, pts = 0, gecen = 0;
+      if (a && typeof a.c === "number") {
+        if (sayim[a.c] !== undefined) sayim[a.c]++;
+        gecen = Math.min(sure, Math.max(0, a.t - r.qStart));
+        if (a.c === q.correct) { ok = true; pts = g.settings.speedBonus ? Math.round(1000 - 500 * gecen / sure) : 1000; }
+      }
+      const yol = `players/${g.kod}/${uid}/`;
+      u[yol + "score"] = (p.score || 0) + pts;
+      u[yol + "correct"] = (p.correct || 0) + (ok ? 1 : 0);
+      u[yol + "time"] = (p.time || 0) + (ok ? gecen : 0);
+      u[yol + "last"] = { idx: k, ok, pts, answered: !!a };
+    }
+    u[`keys/${g.kod}/scored/${k}`] = true;
+    u[`rooms/${g.kod}/status`] = "reveal";
+    u[`rooms/${g.kod}/reveal`] = { correct: q.correct, counts: sayim };
+    await D.update(D.ref(db), u);
+  } catch (e) { console.error(e); alert("Sonuçlar hesaplanamadı: " + (e.code || e.message)); }
+  finally { setTimeout(() => { if (G === g) g.kilit = false; }, 300); }
+}
+
+async function sonraki() {
+  const i = G.room.index + 1;
+  G.ilerle = null;
+  if (i < G.questions.length) return soruBaslat(i);
+  G.kilit = true;
+  try {
+    await D.update(D.ref(db, `rooms/${G.kod}`), { status: "finished", question: null, finishedAt: D.serverTimestamp() });
+    localStorage.removeItem("by_aktif");
+  } catch (e) { alert("Hata: " + (e.code || e.message)); }
+  finally { if (G) G.kilit = false; }
+}
+</script>
+</body>
+</html>

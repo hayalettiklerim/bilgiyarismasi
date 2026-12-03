@@ -1,0 +1,82 @@
+// Ortak yardımcılar: Firebase bağlantısı, sunucu saati, sıralama, sesler
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import * as A from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import * as D from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { firebaseConfig, OGRETMEN_EPOSTA } from "./firebase-config.js";
+
+export { A, D };
+export const OGRETMEN = String(OGRETMEN_EPOSTA || "").trim().toLowerCase();
+
+export const ayarTamam = !!(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.databaseURL &&
+  !/BURAYA/.test(firebaseConfig.apiKey) && !/BURAYA/.test(firebaseConfig.databaseURL));
+
+let saatFarki = 0;
+export let app = null, auth = null, db = null;
+if (ayarTamam) {
+  app = initializeApp(firebaseConfig);
+  auth = A.getAuth(app);
+  db = D.getDatabase(app);
+  D.onValue(D.ref(db, ".info/serverTimeOffset"), s => { saatFarki = s.val() || 0; });
+}
+// Herkes aynı saati kullansın diye sunucu saati
+export const serverNow = () => Date.now() + saatFarki;
+
+export const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Puan (çok olan önde) → toplam süre (az olan önde) → katılma zamanı
+export function sirala(oyuncular) {
+  return Object.entries(oyuncular || {})
+    .map(([uid, p]) => ({ uid, ...p }))
+    .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.time || 0) - (b.time || 0) || (a.joinedAt || 0) - (b.joinedAt || 0));
+}
+
+export const SEKIL = ["▲", "◆", "●", "■"];
+
+export function kurulumUyarisi() {
+  return `<div class="card narrow">
+    <div class="logo">⚙️</div>
+    <h1>Kurulum tamamlanmamış</h1>
+    <p><b>firebase-config.js</b> dosyasına Firebase proje bilgileriniz henüz girilmemiş.</p>
+    <p class="muted">KURULUM.md dosyasındaki adımları izleyin, sonra sayfayı yenileyin.</p>
+  </div>`;
+}
+
+let ctx = null;
+export function ses(tur) {
+  try {
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    const notalar = { tik: [[660, .06]], dogru: [[523, .1], [659, .1], [784, .18]], yanlis: [[300, .15], [220, .25]],
+      basla: [[440, .08], [660, .12]], son: [[523, .12], [659, .12], [784, .12], [1047, .3]] }[tur] || [];
+    let t = ctx.currentTime;
+    for (const [f, d] of notalar) {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "triangle"; o.frequency.value = f;
+      g.gain.setValueAtTime(.18, t); g.gain.exponentialRampToValueAtTime(.001, t + d);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + d); t += d * .9;
+    }
+  } catch (e) { /* ses yoksa sorun değil */ }
+}
+
+export function konfeti(adet = 90) {
+  const renk = ["#ff4d6d", "#ffd23f", "#3ec1d3", "#7bd389", "#a78bfa", "#ff9f1c"];
+  for (let i = 0; i < adet; i++) {
+    const s = document.createElement("span");
+    s.className = "konfeti";
+    s.style.left = Math.random() * 100 + "vw";
+    s.style.background = renk[i % renk.length];
+    s.style.animationDelay = Math.random() * 1.5 + "s";
+    s.style.animationDuration = 2.5 + Math.random() * 2 + "s";
+    document.body.appendChild(s);
+    setTimeout(() => s.remove(), 5000);
+  }
+}
+
+export function podyumHtml(liste) {
+  const [b, i, u] = liste;
+  const kutu = (p, sira, cls) => p ? `<div class="pod ${cls}">
+      <div class="pod-ad">${esc(p.name)}</div>
+      <div class="pod-puan">${p.score || 0} puan</div>
+      <div class="pod-blok"><span>${sira}</span></div></div>` : `<div class="pod ${cls} bos"><div class="pod-blok"><span>${sira}</span></div></div>`;
+  return `<div class="podyum">${kutu(i, 2, "ikinci")}${kutu(b, 1, "birinci")}${kutu(u, 3, "ucuncu")}</div>`;
+}

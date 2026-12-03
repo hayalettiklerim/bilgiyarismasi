@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bilgi Yarışması</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
+
+<script type="module">
+import { ayarTamam, auth, db, A, D, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml } from "./common.js";
+
+const $app = document.getElementById("app");
+const goster = h => { $app.innerHTML = h; };
+const url = new URLSearchParams(location.search);
+
+let uid = null, kod = null, ad = null, oda = null, oyuncular = {}, cevaplar = {}, cevapHata = {};
+let abOda = null, abOyuncu = null, sayac = null, sonGorunum = "", konfetiAtildi = false;
+
+if (!ayarTamam) goster(kurulumUyarisi());
+else {
+  A.onAuthStateChanged(auth, u => {
+    if (!u) {
+      A.signInAnonymously(auth).catch(e => goster(`<div class="card narrow center"><div class="logo">⚠️</div>
+        <h2>Bağlanılamadı</h2><p>${esc(e.code || e.message)}</p>
+        <p class="muted">Öğretmen: Firebase'de "Anonim" girişin açık olduğunu kontrol edin.</p></div>`));
+      return;
+    }
+    if (!u.isAnonymous) {
+      goster(`<div class="card narrow center"><div class="logo">👩‍🏫</div><h2>Öğretmen hesabıyla açıksınız</h2>
+        <p>Bu tarayıcıda öğretmen olarak giriş yapılmış. Öğrenci ekranını denemek için <b>gizli pencere</b> ya da başka bir cihaz kullanın.</p>
+        <a class="btn" href="ogretmen.html">Öğretmen paneline git</a></div>`);
+      return;
+    }
+    if (uid) return;
+    uid = u.uid;
+    baslangic();
+  });
+}
+
+async function baslangic() {
+  const kayit = JSON.parse(localStorage.getItem("by_ogr") || "null");
+  const urlKod = (url.get("oda") || "").replace(/\D/g, "");
+  if (kayit && (!urlKod || urlKod === kayit.kod)) {
+    try {
+      const [ps, rs] = await Promise.all([
+        D.get(D.ref(db, `players/${kayit.kod}/${uid}`)),
+        D.get(D.ref(db, `rooms/${kayit.kod}/status`))]);
+      if (ps.exists() && rs.exists()) return odayaGir(kayit.kod, ps.val().name);
+    } catch (e) { /* forma devam */ }
+  }
+  girisFormu(urlKod || "", kayit?.ad || "");
+}
+
+function girisFormu(k, a, mesaj = "") {
+  goster(`<div class="card narrow">
+    <div class="logo">🏆</div>
+    <h1 class="center">Bilgi Yarışması</h1>
+    <label for="kod">Oda kodu</label>
+    <input id="kod" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="Öğretmeninin verdiği kod" value="${esc(k)}">
+    <label for="ad">Adın</label>
+    <input id="ad" maxlength="20" autocomplete="off" placeholder="Ad Soyad ya da takma ad" value="${esc(a)}">
+    <button id="katil" class="btn big">Yarışmaya Katıl</button>
+    <p id="msg" class="msg center">${esc(mesaj)}</p>
+  </div>`);
+  const $kod = document.getElementById("kod"), $ad = document.getElementById("ad"), $btn = document.getElementById("katil"), $msg = document.getElementById("msg");
+  (k ? $ad : $kod).focus();
+  const katil = async () => {
+    const kk = $kod.value.replace(/\D/g, ""), aa = $ad.value.trim().replace(/\s+/g, " ");
+    if (kk.length < 4) return $msg.textContent = "Oda kodunu yaz.";
+    if (aa.length < 2) return $msg.textContent = "Adın en az 2 harf olmalı.";
+    $btn.disabled = true; $msg.textContent = "";
+    try {
+      const rs = await D.get(D.ref(db, `rooms/${kk}`));
+      if (!rs.exists()) throw "Bu kodla bir yarışma bulunamadı.";
+      if (rs.val().status === "finished") throw "Bu yarışma sona ermiş.";
+      const mevcut = await D.get(D.ref(db, `players/${kk}/${uid}`));
+      let isim = aa;
+      if (mevcut.exists()) isim = mevcut.val().name;
+      else {
+        const tum = (await D.get(D.ref(db, `players/${kk}`))).val() || {};
+        const kucuk = aa.toLocaleLowerCase("tr");
+        if (Object.values(tum).some(p => String(p.name || "").toLocaleLowerCase("tr") === kucuk)) throw "Bu ad alınmış, başka bir ad yaz.";
+        await D.set(D.ref(db, `players/${kk}/${uid}`), { name: aa, joinedAt: D.serverTimestamp() });
+      }
+      localStorage.setItem("by_ogr", JSON.stringify({ kod: kk, ad: isim }));
+      odayaGir(kk, isim);
+    } catch (e) {
+      $msg.textContent = typeof e === "string" ? e : "Katılamadın: " + (e.code || e.message);
+      $btn.disabled = false;
+    }
+  };
+  $btn.onclick = katil;
+  [$kod, $ad].forEach(i => i.addEventListener("keydown", e => { if (e.key === "Enter") katil(); }));
+}
+
+function odayaGir(k, a) {
+  kod = k; ad = a; oyuncular = {}; oda = null; sonGorunum = "";
+  cevaplar = JSON.parse(localStorage.getItem("by_cvp_" + kod) || "{}");
+  let odaGeldi = false, oyuncuGeldi = false;
+  abOda = D.onValue(D.ref(db, `rooms/${kod}`), s => {
+    oda = s.val(); odaGeldi = true;
+    if (!oda) return cik("Yarışma öğretmen tarafından kapatıldı.");
+    if (oyuncuGeldi) ciz();
+  });
+  abOyuncu = D.onValue(D.ref(db, `players/${kod}`), s => {
+    oyuncular = s.val() || {}; oyuncuGeldi = true;
+    if (!oyuncular[uid]) return cik("Yarışmadan çıkarıldın. İstersen tekrar katılabilirsin.");
+    if (!odaGeldi) return;
+    const g = sonGorunum.split(":")[0];
+    if (["lobi", "cevap", "son", ""].includes(g)) ciz(true);
+  });
+  clearInterval(sayac);
+  sayac = setInterval(tik, 100);
+}
+
+function cik(mesaj) {
+  abOda && abOda(); abOyuncu && abOyuncu(); clearInterval(sayac);
+  abOda = abOyuncu = null;
+  localStorage.removeItem("by_ogr");
+  girisFormu(kod || "", ad || "", mesaj);
+}
+
+function gorunum() {
+  if (!oda) return "yok";
+  const s = oda.status, k = oda.currentKey, now = serverNow();
+  if (s === "lobby") return "lobi";
+  if (s === "question") {
+    if (cevaplar[k] !== undefined) return "bekle:" + k;
+    if (now < oda.qStart) return "hazir:" + k;
+    if (now > oda.qEnd) return "sure:" + k;
+    return "soru:" + k;
+  }
+  if (s === "closed") return "kapali:" + k;
+  if (s === "reveal") return "cevap:" + k;
+  if (s === "finished") return "son";
+  return "yok";
+}
+
+function ust() {
+  const n = Object.keys(oyuncular).length;
+  return `<div class="qhead"><span class="pill">🏆 ${esc(oda.title || "Bilgi Yarışması")}</span>
+    <span class="pill">👤 ${esc(ad)} · ${n} kişi</span></div>`;
+}
+
+function ciz(zorla = false) {
+  const g = gorunum();
+  if (g === sonGorunum && !zorla) return;
+  sonGorunum = g;
+  const tur = g.split(":")[0];
+  const k = oda?.currentKey;
+  const q = oda?.question || {};
+  const no = (oda?.index ?? 0) + 1, top = oda?.total ?? 0;
+
+  if (tur === "lobi") {
+    const isimler = sirala(oyuncular).map(p => `<span class="chip">${esc(p.name)}</span>`).join("");
+    goster(ust() + `<div class="card narrow center">
+      <div class="pill">Oda ${esc(kod)}</div>
+      <h2>Hoş geldin, ${esc(ad)}! 👋</h2>
+      <div class="big-emoji">⏳</div>
+      <p>Yarışmanın başlaması bekleniyor…</p>
+      <div id="baslangic" class="countdown"></div>
+      <p class="muted">${Object.keys(oyuncular).length} yarışmacı hazır</p>
+      <div class="chips">${isimler}</div></div>`);
+  }
+  else if (tur === "hazir") {
+    ses("basla");
+    goster(ust() + `<div class="card narrow center"><div class="pill">Soru ${no} / ${top}</div>
+      <h2>Hazır ol!</h2><div id="geri" class="countdown" style="font-size:5rem">3</div></div>`);
+  }
+  else if (tur === "soru") {
+    const butonlar = (q.options || []).map((o, j) => `<button class="ans c${j}" data-j="${j}">
+      <span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></button>`).join("");
+    goster(`<div class="qhead"><span class="pill">Soru ${no} / ${top}</span><div id="kalan" class="timer">${q.duration}</div></div>
+      <div class="bar"><div id="bar"></div></div>
+      <div class="qtext">${esc(q.text)}</div>
+      <div class="answers">${butonlar}</div>`);
+    $app.querySelectorAll(".ans").forEach(b => b.onclick = () => cevapla(+b.dataset.j));
+  }
+  else if (tur === "bekle" || tur === "sure") {
+    const secim = cevaplar[k];
+    const icerik = tur === "sure"
+      ? `<div class="big-emoji">⌛</div><h2>Süre doldu!</h2><p class="muted">Bu soruya cevap veremedin.</p>`
+      : cevapHata[k]
+        ? `<div class="big-emoji">⚠️</div><h2>Cevabın kaydedilemedi</h2><p class="muted">Süre dolmuş ya da bu soruyu daha önce cevaplamış olabilirsin.</p>`
+        : `<div class="big-emoji">✅</div><h2>Cevabın alındı!</h2>
+           <button class="ans c${secim}" style="margin:10px auto;max-width:360px;width:100%"><span class="shape">${SEKIL[secim]}</span><span>${esc((q.options || [])[secim])}</span></button>
+           <p class="muted">Diğer yarışmacılar bekleniyor…</p>`;
+    goster(`<div class="qhead"><span class="pill">Soru ${no} / ${top}</span><div id="kalan" class="timer"></div></div>
+      <div class="bar"><div id="bar"></div></div><div class="card narrow center">${icerik}</div>`);
+  }
+  else if (tur === "kapali") {
+    goster(ust() + `<div class="card narrow center"><div class="spinner"></div><h2>Süre bitti</h2><p>Sonuçlar hesaplanıyor…</p></div>`);
+  }
+  else if (tur === "cevap") {
+    const ben = oyuncular[uid] || {};
+    const son = ben.last && ben.last.idx === k ? ben.last : null;
+    const liste = sirala(oyuncular);
+    const sira = liste.findIndex(p => p.uid === uid) + 1;
+    const dogru = oda.reveal?.correct;
+    let cls = "sonuc-bos", ikon = "⏳", baslik = "Sonucun geliyor…", alt = "";
+    if (son) {
+      if (son.ok) { cls = "sonuc-dogru"; ikon = "🎉"; baslik = "Doğru!"; alt = `<div class="puan-rozet">+${son.pts}</div>`; }
+      else if (son.answered) { cls = "sonuc-yanlis"; ikon = "❌"; baslik = "Yanlış"; }
+      else { cls = "sonuc-bos"; ikon = "⌛"; baslik = "Cevap vermedin"; }
+      if (sonGorunum !== cevapSesi) { cevapSesi = sonGorunum; ses(son.ok ? "dogru" : "yanlis"); }
+    }
+    goster(`<div class="qhead"><span class="pill">Soru ${no} / ${top}</span><span class="pill">👤 ${esc(ad)}</span></div>
+      <div class="card narrow center ${cls}">
+        <div class="sonuc-ikon">${ikon}</div><h1>${baslik}</h1>${alt}
+        <p class="muted">Doğru cevap: <b>${esc((q.options || [])[dogru])}</b></p>
+        <h2>Toplam: ${ben.score || 0} puan</h2>
+        <p style="font-size:1.2rem">Sıralaman: <b>${sira}.</b> / ${liste.length}</p>
+      </div>`);
+  }
+  else if (tur === "son") {
+    const liste = sirala(oyuncular);
+    const sira = liste.findIndex(p => p.uid === uid) + 1;
+    const ben = oyuncular[uid] || {};
+    const ilk10 = liste.slice(0, 10).map((p, i) => `<li class="${p.uid === uid ? "ben" : ""}"><span class="no">${i + 1}</span>${esc(p.name)}<span class="p">${p.score || 0}</span></li>`).join("");
+    goster(`<div class="center" style="color:#fff"><h1>🏁 Yarışma bitti!</h1></div>
+      ${podyumHtml(liste)}
+      <div class="card narrow center">
+        <h2>${sira <= 3 ? ["🥇", "🥈", "🥉"][sira - 1] + " Tebrikler!" : "Sıralaman"}: ${sira}. / ${liste.length}</h2>
+        <p>${ben.score || 0} puan · ${ben.correct || 0} doğru</p>
+        <ul class="lider" style="text-align:left">${ilk10}</ul>
+        <button id="yeni" class="btn ghost" style="margin-top:12px">Başka yarışmaya katıl</button>
+      </div>`);
+    if (!konfetiAtildi) { konfetiAtildi = true; ses("son"); if (sira && sira <= 3) konfeti(); }
+    document.getElementById("yeni").onclick = () => {
+      abOda && abOda(); abOyuncu && abOyuncu(); clearInterval(sayac);
+      localStorage.removeItem("by_ogr"); history.replaceState(null, "", location.pathname);
+      girisFormu("", ad);
+    };
+  }
+  else {
+    goster(`<div class="card narrow center"><div class="spinner"></div></div>`);
+  }
+}
+let cevapSesi = "";
+
+function tik() {
+  if (!oda) return;
+  if (gorunum() !== sonGorunum) return ciz();
+  const now = serverNow();
+  const $kalan = document.getElementById("kalan"), $bar = document.getElementById("bar");
+  if ($kalan && oda.qEnd) {
+    const kalan = Math.max(0, oda.qEnd - now), top = (oda.qEnd - oda.qStart) || 1;
+    $kalan.textContent = Math.ceil(kalan / 1000);
+    if ($bar) $bar.style.width = Math.min(100, kalan / top * 100) + "%";
+  }
+  const $geri = document.getElementById("geri");
+  if ($geri && oda.qStart) $geri.textContent = Math.max(1, Math.ceil((oda.qStart - now) / 1000));
+  const $bas = document.getElementById("baslangic");
+  if ($bas) {
+    if (oda.startAt && oda.startAt > now) {
+      const s = Math.ceil((oda.startAt - now) / 1000);
+      const sa = Math.floor(s / 3600), dk = Math.floor(s % 3600 / 60), sn = s % 60;
+      $bas.textContent = "Başlamasına " + (sa ? sa + " sa " : "") + (dk ? dk + " dk " : "") + sn + " sn";
+    } else $bas.textContent = "";
+  }
+}
+
+function cevapla(j) {
+  const k = oda.currentKey;
+  if (cevaplar[k] !== undefined) return;
+  cevaplar[k] = j;
+  localStorage.setItem("by_cvp_" + kod, JSON.stringify(cevaplar));
+  ses("tik");
+  ciz();
+  D.set(D.ref(db, `answers/${kod}/${k}/${uid}`), { c: j, t: D.serverTimestamp() })
+    .catch(() => { cevapHata[k] = true; if (sonGorunum.startsWith("bekle")) ciz(true); });
+}
+</script>
+</body>
+</html>
