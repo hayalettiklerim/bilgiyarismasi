@@ -63,9 +63,13 @@ function girisEkrani(mesaj = "") {
 function ustBar(baslik = "Öğretmen Paneli") {
   return `<div class="topbar"><h2 style="margin:0">🏆 ${baslik}</h2>
     <div class="satir"><span class="muted" style="color:#ddd">${esc(kullanici.email)}</span>
+    <button id="yardimBtn" class="btn ghost sm">❓ Yardım</button>
     <button id="cikis" class="btn ghost sm">Çıkış</button></div></div>`;
 }
-function cikisBagla() { const b = $("cikis"); if (b) b.onclick = () => A.signOut(auth); }
+function cikisBagla() {
+  const b = $("cikis"); if (b) b.onclick = () => A.signOut(auth);
+  const y = $("yardimBtn"); if (y) y.onclick = () => yardim();
+}
 
 // ------------------------------------------------------------------ ANA SAYFA
 function anaSayfa() {
@@ -74,17 +78,50 @@ function anaSayfa() {
   goster(ustBar() + `
     ${yanlisHesap ? `<div class="uyari">⚠️ <b>${esc(kullanici.email)}</b> hesabı firebase-config.js dosyasında öğretmen olarak tanımlı değil (<b>${esc(OGRETMEN)}</b>). Kayıt ve yarışma işlemleri çalışmayacaktır.</div>` : ""}
     <div id="devam"></div>
+    <div class="uyari satir" style="justify-content:space-between;background:#eef6ff;border-color:#9cc8ff">
+      <span>💡 İlk kez mi kullanıyorsunuz? Soru ekleme, CSV ile toplu yükleme, puanlama ve sonuçlar hakkında her şey <b>Yardım</b> bölümünde.</span>
+      <button id="yardim2" class="btn sm">❓ Yardımı aç</button></div>
     <div class="card">
       <div class="satir" style="justify-content:space-between"><h2 style="margin:0">Yarışmalarım</h2>
         <button id="yeni" class="btn">+ Yeni Yarışma</button></div>
       <div id="liste" class="quizler" style="margin-top:14px"><div class="spinner"></div></div>
+    </div>
+    <div class="card">
+      <div class="satir" style="justify-content:space-between"><h2 style="margin:0">📁 Geçmiş Sonuçlar</h2>
+        <label class="btn ghost sm" style="margin:0">⬆ Yedek dosyasından aç<input id="yedekAc" type="file" accept=".json" hidden></label></div>
+      <div id="gecmis" style="margin-top:12px"><div class="spinner"></div></div>
     </div>`);
   cikisBagla();
+  $("yardim2").onclick = () => yardim();
   $("yeni").onclick = () => duzenle({ title: "", questions: [bosSoru()] });
   abKutuphane && abKutuphane();
   abKutuphane = D.onValue(D.ref(db, "library"), s => { kutuphane = s.val() || {}; listeCiz(); },
     e => { $("liste").innerHTML = `<p class="msg">Veriler okunamadı (${esc(e.code || e.message)}). Kuralları ve öğretmen e-postasını kontrol edin.</p>`; });
   devamKontrol();
+  gecmisYukle();
+  $("yedekAc").onchange = async e => {
+    try {
+      const a = JSON.parse(await e.target.files[0].text());
+      if (!a.players || !a.questions) throw 0;
+      if (confirm("Bu yedek Geçmiş Sonuçlar'a da kaydedilsin mi?")) await D.set(D.ref(db, `archive/${a.kod}`), a);
+      raporCiz(a);
+    } catch (err) { alert("Bu dosya bir yarışma yedeği değil."); }
+  };
+}
+
+async function gecmisYukle() {
+  const el = $("gecmis");
+  try {
+    const t = (await D.get(D.ref(db, "archive"))).val() || {};
+    if (!$("gecmis")) return;
+    const L = Object.values(t).sort((a, b) => (b.date || 0) - (a.date || 0));
+    if (!L.length) return el.innerHTML = `<p class="muted">Henüz biten yarışma yok. Her yarışmanın sonuçları burada saklanır.</p>`;
+    el.innerHTML = `<table><thead><tr><th>Tarih</th><th>Yarışma</th><th>Katılımcı</th><th>Birinci</th><th></th></tr></thead><tbody>${L.map(a => {
+      const l = sirala(a.players);
+      return `<tr><td>${new Date(a.date).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</td><td>${esc(a.title)}</td>
+        <td>${l.length}</td><td>${l[0] ? "🥇 " + esc(l[0].name) : "–"}</td><td><button class="btn sm" data-kod="${esc(a.kod)}">Aç</button></td></tr>`; }).join("")}</tbody></table>`;
+    el.querySelectorAll("button[data-kod]").forEach(b => b.onclick = () => raporCiz(t[b.dataset.kod]));
+  } catch (e) { el.innerHTML = `<p class="msg">Geçmiş okunamadı (${esc(e.code || e.message)}). Firebase kurallarını güncelleyin.</p>`; }
 }
 
 async function devamKontrol() {
@@ -153,9 +190,14 @@ function duzenle(q) {
     <label>Yarışmanın adı</label><input id="baslik" value="${esc(q.title)}" placeholder="Örn: 6. Sınıf Bilişim — 1. Ünite">
     <div class="satir" style="margin-top:12px">
       <button id="toplu" class="btn ghost sm">📋 Toplu soru yapıştır</button>
-      <button id="disa" class="btn ghost sm">⬇ Dosyaya kaydet (JSON)</button>
-      <label class="btn ghost sm" style="margin:0">⬆ Dosyadan yükle<input id="ice" type="file" accept=".json" hidden></label>
+      <label class="btn ghost sm" style="margin:0">📥 CSV / Excel'den yükle<input id="csvIce" type="file" accept=".csv,.txt,.tsv" hidden></label>
+      <button id="sablon" class="btn ghost sm">📄 Örnek CSV şablonu</button>
+      <button id="csvDisa" class="btn ghost sm">⬇ Soruları CSV indir</button>
+      <button id="disa" class="btn ghost sm">💾 Yedek (JSON)</button>
+      <label class="btn ghost sm" style="margin:0">⬆ Yedekten yükle<input id="ice" type="file" accept=".json" hidden></label>
+      <button id="nasil" class="btn ghost sm">❓ Nasıl?</button>
     </div>
+    <p id="csvMsg" class="muted" style="margin:8px 0 0"></p>
     <div id="topluKutu" hidden style="margin-top:12px">
       <p class="muted">Her soruyu boş bir satırla ayırın. İlk satır soru, alttaki satırlar şıklardır (en fazla 4). Doğru şıkkın başına <b>*</b> koyun.</p>
       <textarea id="topluMetin" style="min-height:160px" placeholder="Türkiye'nin başkenti neresidir?&#10;İstanbul&#10;*Ankara&#10;İzmir&#10;&#10;2 + 2 kaçtır?&#10;3&#10;*4"></textarea>
@@ -184,6 +226,25 @@ function duzenle(q) {
     const blob = new Blob([JSON.stringify({ title: q.title, questions: q.questions }, null, 2)], { type: "application/json" });
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = (q.title || "yarisma").replace(/[^\wçğıöşüÇĞİÖŞÜ -]/g, "") + ".json"; a.click();
+  };
+  $("nasil").onclick = () => yardim("sorular");
+  $("sablon").onclick = () => indir("soru-sablonu.csv", "\uFEFF" + SABLON, "text/csv;charset=utf-8");
+  $("csvDisa").onclick = () => {
+    const satir = [["Soru", "A", "B", "C", "D", "Doğru", "Süre"]].concat(q.questions.map(s => [s.text, ...s.options, HARF[s.correct], s.duration]));
+    indir((q.title || "sorular").replace(/[^\wçğıöşüÇĞİÖŞÜ -]/g, "") + ".csv",
+      "\uFEFF" + satir.map(r => r.map(h => `"${String(h ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n"), "text/csv;charset=utf-8");
+  };
+  $("csvIce").onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const { sorular, hatalar } = csvdenSorular(csvAyristir(await dosyaMetni(f)));
+    e.target.value = "";
+    if (!sorular.length) return alert("Dosyada uygun soru bulunamadı.\n\n" + (hatalar.slice(0, 8).join("\n") || "Biçimi kontrol edin: Soru;A;B;C;D;Doğru;Süre"));
+    const bos = q.questions.every(s => !s.text.trim());
+    if (!bos && !confirm(`${sorular.length} soru bulundu.\n\nTAMAM = mevcut soruların sonuna ekle\nİPTAL = vazgeç`)) return;
+    q.questions = q.questions.filter(s => s.text.trim()).concat(sorular);
+    if (!q.title.trim()) { q.title = f.name.replace(/\.[^.]+$/, ""); $("baslik").value = q.title; }
+    sorulariCiz();
+    $("csvMsg").innerHTML = `✅ <b>${sorular.length} soru eklendi.</b>` + (hatalar.length ? ` <span class="msg">${hatalar.length} satır atlandı: ${esc(hatalar.slice(0, 5).join(" · "))}${hatalar.length > 5 ? " …" : ""}</span>` : "") + " Kaydetmeyi unutmayın.";
   };
   $("ice").onchange = async e => {
     try {
@@ -227,6 +288,166 @@ function sorulariCiz() {
     if (b.dataset.act === "asagi" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
     sorulariCiz();
   };
+}
+
+const SABLON = [
+  "Soru;A;B;C;D;Doğru;Süre",
+  "Bilgisayarın beyni olarak bilinen donanım hangisidir?;RAM;İşlemci (CPU);Ekran kartı;Sabit disk;B;20",
+  "1 bayt kaç bitten oluşur?;4;8;16;32;B;15",
+  "Klavye bir giriş birimidir.;Doğru;Yanlış;;;A;10",
+  "Aşağıdakilerden hangisi bir işletim sistemidir?;Pardus;Excel;Chrome;Scratch;A;20"].join("\r\n");
+
+async function dosyaMetni(f) {
+  const buf = await f.arrayBuffer();
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(buf); }
+  catch (e) { return new TextDecoder("windows-1254").decode(buf); } // Excel'in Türkçe CSV kodlaması
+}
+
+function csvAyristir(metin) {
+  metin = metin.replace(/^﻿/, "");
+  const ilk = metin.split(/\r?\n/)[0] || "";
+  const say = ch => ilk.split(ch).length - 1;
+  const ayr = say("\t") > 0 ? "\t" : say(";") >= say(",") ? ";" : ",";
+  const satirlar = []; let r = [], alan = "", tirnak = false;
+  for (let i = 0; i < metin.length; i++) {
+    const c = metin[i];
+    if (tirnak) {
+      if (c === '"') { if (metin[i + 1] === '"') { alan += '"'; i++; } else tirnak = false; }
+      else alan += c;
+    } else if (c === '"') tirnak = true;
+    else if (c === ayr) { r.push(alan); alan = ""; }
+    else if (c === "\n") { r.push(alan); satirlar.push(r); r = []; alan = ""; }
+    else if (c !== "\r") alan += c;
+  }
+  if (alan || r.length) { r.push(alan); satirlar.push(r); }
+  return satirlar;
+}
+
+function csvdenSorular(satirlar) {
+  const sorular = [], hatalar = [];
+  satirlar.forEach((r, n) => {
+    r = r.map(x => String(x || "").trim());
+    if (!r.some(Boolean)) return;
+    if (n === 0 && /^soru/i.test(r[0])) return; // başlık satırı
+    const satirNo = "Satır " + (n + 1);
+    const text = r[0], secenek = [1, 2, 3, 4].map(j => r[j] || "");
+    const dRaw = (r[5] || "").trim(), d = dRaw.toLocaleUpperCase("tr");
+    let correct = -1;
+    if (/^[ABCD]$/.test(d)) correct = "ABCD".indexOf(d);
+    else if (/^[1-4]$/.test(d)) correct = +d - 1;
+    else if (dRaw) correct = secenek.findIndex(o => o.toLocaleLowerCase("tr") === dRaw.toLocaleLowerCase("tr"));
+    if (!text) return hatalar.push(satirNo + ": soru boş");
+    if (secenek.filter(Boolean).length < 2) return hatalar.push(satirNo + ": en az 2 şık gerekli");
+    if (correct < 0 || !secenek[correct]) return hatalar.push(satirNo + ": doğru cevap anlaşılamadı");
+    let sure = parseInt(r[6]); if (!(sure > 0)) sure = 20;
+    sure = SURELER.reduce((a, b) => Math.abs(b - sure) < Math.abs(a - sure) ? b : a);
+    sorular.push({ text, options: secenek, correct, duration: sure });
+  });
+  return { sorular, hatalar };
+}
+
+// ------------------------------------------------------------------ YARDIM
+function yardim(bolum) {
+  const onceki = duzenlenen && $("sorular") ? duzenlenen : null;
+  goster(ustBar("Yardım") + `<div class="card yardim">
+    <div class="satir" style="justify-content:space-between"><h1 style="margin:0">❓ Nasıl kullanılır?</h1>
+      <button id="yGeri" class="btn">${onceki ? "← Düzenlemeye dön" : "← Panele dön"}</button></div>
+    <nav class="satir" style="margin:14px 0">
+      <a href="#y-baslangic" class="pill">Hızlı başlangıç</a><a href="#y-sorular" class="pill">Soru ekleme</a>
+      <a href="#y-csv" class="pill">CSV / Excel</a><a href="#y-yarisma" class="pill">Yarışmayı yönetme</a>
+      <a href="#y-puan" class="pill">Puanlama</a><a href="#y-sonuc" class="pill">Sonuçlar ve dışa aktarma</a><a href="#y-sss" class="pill">Sık sorulanlar</a></nav>
+
+    <h2 id="y-baslangic">🚀 Hızlı başlangıç</h2>
+    <ol>
+      <li><b>+ Yeni Yarışma</b> ile soruları hazırlayın ve <b>💾 Kaydet</b> deyin.</li>
+      <li>Yarışmanın kartındaki <b>▶ Yarışmayı Başlat</b> düğmesine basın, ayarları seçip <b>Odayı Aç</b> deyin.</li>
+      <li>Ekrandaki <b>6 haneli kodu</b>, linki ya da QR kodu öğrencilere gösterin.<br>
+        Öğrenci adresi: <span class="link" style="display:inline-block;padding:2px 8px">${esc(new URL("index.html", location.href).href.replace(/index\.html$/, ""))}</span></li>
+      <li>Katılanların adları ekrana düştükten sonra <b>Yarışmayı Başlat</b> deyin.</li>
+      <li>Yarışma bitince sıralama, kürsü ve tüm cevaplar görünür. Sonuçlar <b>Geçmiş Sonuçlar</b>'a kendiliğinden kaydedilir.</li>
+    </ol>
+
+    <h2 id="y-sorular">✏️ Soru ekleme — 3 yol</h2>
+    <h3>1. Tek tek</h3>
+    <p>Düzenleme ekranında <b>+ Soru ekle</b> deyin. Soruyu ve şıkları yazın, <b>doğru şıkkın solundaki yuvarlağı</b> işaretleyin. Her soru için ⏱ kutusundan ayrı süre seçebilirsiniz. En az 2, en fazla 4 şık olabilir.</p>
+    <h3>2. Toplu yapıştırma (📋 Toplu soru yapıştır)</h3>
+    <ul>
+      <li>İlk satır <b>soru</b>, alttaki satırlar <b>şıklar</b> (2–4 tane).</li>
+      <li>Doğru şıkkın başına <b>*</b> (yıldız) koyun.</li>
+      <li>Sorular arasında <b>bir boş satır</b> bırakın.</li>
+      <li>"1)" gibi soru numaraları ve "A)" gibi şık harfleri kendiliğinden silinir; Word'deki testinizi olduğu gibi yapıştırabilirsiniz.</li>
+      <li>Toplu eklenen sorular 20 saniye süre alır. Sonradan değiştirebilirsiniz.</li>
+    </ul>
+    <pre class="kod-ornek">Bilgisayarın beyni olarak bilinen donanım hangisidir?
+RAM
+*İşlemci
+Ekran kartı
+Sabit disk
+
+Klavye bir giriş birimidir.
+*Doğru
+Yanlış</pre>
+    <h3>3. CSV / Excel dosyasından (📥 CSV / Excel'den yükle)</h3>
+    <p>Çok sayıda soru için en pratik yol budur. Ayrıntılar hemen aşağıda.</p>
+
+    <h2 id="y-csv">📊 CSV / Excel ile soru yükleme</h2>
+    <p>Dosyada <b>her satır bir soru</b> olmalı. Sütunların sırası şöyle:</p>
+    <div class="tablo-kaydir"><table><thead><tr><th>Soru</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Doğru</th><th>Süre</th></tr></thead><tbody>
+      <tr><td>1 bayt kaç bittir?</td><td>4</td><td>8</td><td>16</td><td>32</td><td>B</td><td>15</td></tr>
+      <tr><td>Klavye bir giriş birimidir.</td><td>Doğru</td><td>Yanlış</td><td></td><td></td><td>A</td><td>10</td></tr></tbody></table></div>
+    <ul>
+      <li><b>Doğru</b> sütununa A, B, C, D harfi, 1–4 arası rakam ya da doğru şıkkın kendisi yazılabilir.</li>
+      <li><b>Süre</b> saniye cinsindendir. Boş bırakılırsa 20 sn olur.</li>
+      <li>C ve D boş bırakılabilir (2 ya da 3 şıklı sorular için).</li>
+      <li>İlk satır "Soru" ile başlıyorsa başlık sayılır ve atlanır.</li>
+    </ul>
+    <h3>Excel'de hazırlamak için</h3>
+    <ol>
+      <li>Düzenleme ekranında <b>📄 Örnek CSV şablonu</b> düğmesine basın. İnen dosyayı Excel ile açın.</li>
+      <li>Örnek satırları silip kendi sorularınızı yazın. Sütun sırasını değiştirmeyin.</li>
+      <li><b>Dosya → Farklı Kaydet</b> deyin ve dosya türü olarak <b>"CSV UTF-8 (Virgülle ayrılmış)"</b> seçin. Normal "CSV" de çalışır, Türkçe karakterler korunur.</li>
+      <li>Uygulamada <b>📥 CSV / Excel'den yükle</b> düğmesine basıp bu dosyayı seçin, ardından <b>💾 Kaydet</b> deyin.</li>
+    </ol>
+    <p class="muted">Not: .xlsx dosyası doğrudan yüklenmez; mutlaka CSV olarak kaydedin. Google E-Tablolar'da: Dosya → İndir → CSV.</p>
+    <p class="muted">Hatalı satırlar (boş soru, tek şık, anlaşılmayan doğru cevap) atlanır ve hangi satırlar olduğu ekranda yazar. <b>⬇ Soruları CSV indir</b> ile mevcut soruları da aynı biçimde dışa alıp Excel'de düzenleyebilirsiniz.</p>
+
+    <h2 id="y-yarisma">🎮 Yarışmayı yönetme</h2>
+    <ul>
+      <li><b>Hızlı cevaba daha çok puan:</b> Açıksa doğru cevap hızına göre 500–1000 puan getirir; kapalıysa her doğru 1000 puan.</li>
+      <li><b>Soruları / şıkları karıştır:</b> Her yarışmada farklı sıra çıkar.</li>
+      <li><b>Otomatik ilerle:</b> Cevap belirtilen süre kadar gösterilir, sonra sonraki soruya geçilir. Kapalıysa "Sonraki Soru" düğmesine siz basarsınız.</li>
+      <li><b>Zamanlı başlangıç:</b> Bir saat girerseniz yarışma o saatte kendiliğinden başlar. Öğrenciler bekleme ekranında geri sayımı görür.</li>
+      <li>Her soru herkese aynı anda gelir (önce 3 saniyelik "Hazır ol" geri sayımı). Herkes cevaplarsa süre beklenmeden geçilir. <b>⏹ Süreyi bitir</b> ile soruyu erken kapatabilirsiniz.</li>
+      <li>Bekleme ekranında bir ismin yanındaki <b>×</b> ile o kişiyi çıkarabilirsiniz.</li>
+      <li><b>Bu sayfa yarışma boyunca açık kalmalı.</b> Yanlışlıkla kapanırsa tekrar açıp <b>Devam et</b> deyin.</li>
+    </ul>
+
+    <h2 id="y-puan">🏅 Puanlama ve sıralama</h2>
+    <ul><li>Doğru cevap 500–1000 puan, yanlış ya da boş 0 puan.</li>
+      <li>Sıralama önce <b>puana</b>, eşitlikte doğru cevapların <b>toplam süresine</b> (az olan önde) göre yapılır.</li>
+      <li>Süresi dolduktan sonra gelen cevaplar kabul edilmez. Doğru cevaplar öğrencilere süre bitmeden gönderilmez.</li></ul>
+
+    <h2 id="y-sonuc">📋 Sonuçlar ve dışa aktarma</h2>
+    <ul>
+      <li><b>Sıralama:</b> Her öğrencinin puanı, doğru/yanlış/boş sayısı ve süresi.</li>
+      <li><b>Öğrenci Cevapları:</b> Kimin hangi soruda hangi şıkkı seçtiği (✔ yeşil, ✘ kırmızı, – boş). Hücrenin üzerine gelince cevap metni ve süresi görünür.</li>
+      <li><b>Soru Analizi:</b> Her sorunun başarı yüzdesi.</li>
+      <li><b>⬇ Excel:</b> Bütün tablolar Excel'de açılır.</li>
+      <li><b>🖨 PDF / Yazdır:</b> Yazdırma penceresinde hedef olarak <b>"PDF olarak kaydet"</b> seçin.</li>
+      <li><b>💾 Yedek dosyası:</b> Yarışmanın tüm verisi tek dosyada saklanır. Panelden <b>Yedek dosyasından aç</b> ile geri açılır.</li>
+      <li><b>Geçmiş Sonuçlar:</b> Biten her yarışma panelin altında listelenir, istediğiniz zaman açılabilir.</li>
+    </ul>
+
+    <h2 id="y-sss">💬 Sık sorulanlar</h2>
+    <p><b>Kaç öğrenci katılabilir?</b> Ücretsiz Firebase planında aynı anda yaklaşık 95 kişi.</p>
+    <p><b>Öğrencinin sayfası kapanırsa?</b> Aynı cihazdan linke tekrar girerse kaldığı yerden devam eder.</p>
+    <p><b>Öğrenci ekranını nasıl denerim?</b> Telefonla ya da bilgisayarda <b>gizli pencere</b> (Ctrl+Shift+N) ile. Normal pencerede öğretmen olarak giriş yapmış olursunuz.</p>
+    <p><b>Aynı ad iki kez kullanılabilir mi?</b> Hayır, aynı odada her ad tek olmalı.</p>
+    <p><b>Öğrenciden kişisel bilgi alınıyor mu?</b> Hayır. Yalnızca girdiği ad ve cevapları kaydedilir.</p>
+  </div>`);
+  cikisBagla();
+  $("yGeri").onclick = () => onceki ? duzenle(onceki) : anaSayfa();
+  if (bolum) setTimeout(() => document.getElementById("y-" + bolum)?.scrollIntoView({ behavior: "smooth" }), 50);
 }
 
 function topluCoz(metin) {
@@ -436,32 +657,110 @@ function cevapCiz() {
   ses("dogru");
 }
 
-function sonucCiz() {
-  const liste = sirala(G.players);
-  goster(`<div class="topbar"><h2 style="margin:0">🏁 ${esc(G.title)} — Sonuçlar</h2>
-      <div class="satir"><button id="csv" class="btn ghost sm">⬇ Excel (CSV)</button><button id="yazdir" class="btn ghost sm">🖨 Yazdır</button>
-      <button id="panel" class="btn ghost sm">Panele dön</button></div></div>
-    ${podyumHtml(liste)}
-    <div class="card"><table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Süre (sn)</th></tr></thead>
-      <tbody>${liste.map((p, i) => `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0} / ${G.questions.length}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td></tr>`).join("") ||
-      `<tr><td colspan="5">Katılımcı yok.</td></tr>`}</tbody></table>
-      <p class="muted">Eşit puanda, doğru cevaplarını daha kısa toplam sürede veren öne geçer.</p>
-      <button id="sil" class="btn red sm">🗑 Bu odanın verilerini sil</button></div>`);
+async function sonucCiz() {
+  const kod = G.kod;
+  goster(`<div class="card narrow center"><div class="spinner"></div><p>Sonuçlar hazırlanıyor…</p></div>`);
+  let arsiv = null;
+  try { arsiv = (await D.get(D.ref(db, `archive/${kod}`))).val() || await arsivOlustur(kod); }
+  catch (e) { return goster(`<div class="card narrow center"><p class="msg">Sonuçlar okunamadı: ${esc(e.code || e.message)}</p><p class="muted">Firebase kurallarını güncellediniz mi? (KURULUM.md, 3. adım)</p><button class="btn" onclick="location.reload()">Yenile</button></div>`); }
+  if (!arsiv) return goster(`<div class="card narrow center"><p>Sonuç bulunamadı.</p></div>`);
   ses("son"); konfeti();
+  raporCiz(arsiv, true);
+}
+
+async function arsivOlustur(kod) {
+  const [kS, pS] = await Promise.all([D.get(D.ref(db, `keys/${kod}`)), D.get(D.ref(db, `players/${kod}`))]);
+  const k = kS.val(); if (!k) return null;
+  const oyuncu = {};
+  for (const [uid, p] of Object.entries(pS.val() || {}))
+    oyuncu[uid] = { name: p.name || "?", score: p.score || 0, correct: p.correct || 0, time: p.time || 0, joinedAt: p.joinedAt || 0 };
+  const arsiv = { kod, title: k.title, date: Date.now(),
+    questions: Object.values(k.questions || {}).map(s => ({ text: s.text, options: Object.values(s.options || {}), correct: s.correct })),
+    players: oyuncu, detay: k.detay || {} };
+  await D.set(D.ref(db, `archive/${kod}`), arsiv);
+  return arsiv;
+}
+
+const HARF = "ABCD";
+function raporVerisi(a) {
+  const sorular = Object.values(a.questions || {}).map(s => ({ ...s, options: Object.values(s.options || {}) }));
+  const detay = a.detay || {};
+  const d = (i, uid) => { const x = (detay[i] || detay[String(i)] || {})[uid]; return x && x.c >= 0 ? x : null; };
+  return { sorular, d, liste: sirala(a.players) };
+}
+
+function raporCiz(a, canli = false) {
+  const { sorular, d, liste } = raporVerisi(a);
+  const tarih = new Date(a.date || Date.now()).toLocaleString("tr-TR");
+  const hucre = (uid, i) => {
+    const x = d(i, uid);
+    if (!x) return `<td class="h-bos" title="Cevap vermedi">–</td>`;
+    return `<td class="${x.ok ? "h-dogru" : "h-yanlis"}" title="${esc(sorular[i].options[x.c])} · ${(x.ms / 1000).toFixed(1)} sn · ${x.pts} puan">${HARF[x.c]} ${x.ok ? "✔" : "✘"}</td>`;
+  };
+  const analiz = sorular.map((s, i) => {
+    let dog = 0, cev = 0; liste.forEach(p => { const x = d(i, p.uid); if (x) { cev++; if (x.ok) dog++; } });
+    const y = liste.length ? Math.round(dog / liste.length * 100) : 0;
+    return `<tr><td><b>S${i + 1}</b></td><td>${esc(s.text)}</td><td>${HARF[s.correct]}) ${esc(s.options[s.correct])}</td>
+      <td>${dog} doğru · ${cev - dog} yanlış · ${liste.length - cev} boş</td>
+      <td style="min-width:120px"><div class="yuzde"><div style="width:${y}%"></div></div>%${y}</td></tr>`;
+  }).join("");
+  goster(`<div class="topbar"><h2 style="margin:0">🏁 ${esc(a.title)} — Sonuçlar</h2>
+      <div class="satir"><button id="csv" class="btn ghost sm">⬇ Excel</button><button id="pdf" class="btn ghost sm">🖨 PDF / Yazdır</button>
+      <button id="json" class="btn ghost sm">💾 Yedek dosyası</button><button id="panel" class="btn ghost sm">Panele dön</button></div></div>
+    <div class="yazdir-baslik"><h1>${esc(a.title)}</h1><p>${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı · ${sorular.length} soru</p></div>
+    ${podyumHtml(liste)}
+    <div class="card"><h2>🏅 Sıralama</h2><p class="muted ekranda">${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı</p>
+      <table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Yanlış</th><th>Boş</th><th>Süre (sn)</th></tr></thead>
+      <tbody>${liste.map((p, i) => { let cev = 0; sorular.forEach((_, j) => { if (d(j, p.uid)) cev++; });
+        return `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0}</td><td>${cev - (p.correct || 0)}</td><td>${sorular.length - cev}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td></tr>`; }).join("") ||
+        `<tr><td colspan="7">Katılımcı yok.</td></tr>`}</tbody></table>
+      <p class="muted">Eşit puanda, doğru cevaplarını daha kısa toplam sürede veren öne geçer.</p></div>
+    <div class="card sayfa-kir"><h2>📋 Öğrenci Cevapları</h2>
+      <p class="muted">Harf = öğrencinin seçtiği şık · <span class="h-dogru" style="padding:2px 6px">✔ doğru</span> <span class="h-yanlis" style="padding:2px 6px">✘ yanlış</span> – boş. Ayrıntı için hücrenin üzerine gelin.</p>
+      <div class="tablo-kaydir"><table class="detay"><thead><tr><th>Sıra</th><th>Ad</th>${sorular.map((s, i) => `<th title="${esc(s.text)}">S${i + 1}<br><small>${HARF[s.correct]}</small></th>`).join("")}<th>Puan</th></tr></thead>
+      <tbody>${liste.map((p, i) => `<tr><td>${i + 1}</td><td style="text-align:left"><b>${esc(p.name)}</b></td>${sorular.map((_, j) => hucre(p.uid, j)).join("")}<td><b>${p.score || 0}</b></td></tr>`).join("")}</tbody></table></div>
+      <p class="muted">Sütun başlığındaki küçük harf, o sorunun doğru cevabıdır.</p></div>
+    <div class="card sayfa-kir"><h2>❓ Soru Analizi</h2>
+      <table><thead><tr><th>No</th><th>Soru</th><th>Doğru cevap</th><th>Sonuç</th><th>Başarı</th></tr></thead><tbody>${analiz}</tbody></table></div>
+    <div class="card satir ekranda">
+      ${canli ? `<button id="temizle" class="btn ghost sm">🧹 Canlı oda verilerini temizle</button><span class="muted">Sonuçlar "Geçmiş Sonuçlar" bölümünde kalır.</span>`
+              : `<button id="arsivSil" class="btn red sm">🗑 Bu kaydı kalıcı olarak sil</button>`}</div>`);
   $("panel").onclick = () => { localStorage.removeItem("by_aktif"); anaSayfa(); };
-  $("yazdir").onclick = () => print();
-  $("csv").onclick = () => {
-    const satirlar = [["Sıra", "Ad", "Puan", "Doğru", "Soru Sayısı", "Toplam Süre (sn)"]]
-      .concat(liste.map((p, i) => [i + 1, p.name, p.score || 0, p.correct || 0, G.questions.length, ((p.time || 0) / 1000).toFixed(1).replace(".", ",")]));
-    const csv = "﻿" + satirlar.map(s => s.map(h => `"${String(h).replace(/"/g, '""')}"`).join(";")).join("\r\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = `sonuclar-${G.kod}.csv`; a.click();
+  $("pdf").onclick = () => print();
+  $("csv").onclick = () => indir(`sonuclar-${a.kod}.csv`, csvYap(a), "text/csv;charset=utf-8");
+  $("json").onclick = () => indir(`yedek-${a.kod}.json`, JSON.stringify(a, null, 2), "application/json");
+  if (canli) $("temizle").onclick = async () => {
+    if (!confirm("Canlı oda verileri silinsin mi? (Sonuçlar arşivde kalır.)")) return;
+    oyunuBirak(); await odayiSil(a.kod); localStorage.removeItem("by_aktif"); anaSayfa();
   };
-  $("sil").onclick = async () => {
-    if (!confirm("Bu yarışmanın sonuçları kalıcı olarak silinsin mi? (Önce CSV indirmeniz önerilir.)")) return;
-    const k = G.kod; oyunuBirak(); await odayiSil(k); localStorage.removeItem("by_aktif"); anaSayfa();
+  else $("arsivSil").onclick = async () => {
+    if (!confirm("Bu yarışmanın kaydı kalıcı olarak silinsin mi? Önce Excel ya da yedek dosyası indirmeniz önerilir.")) return;
+    await D.remove(D.ref(db, `archive/${a.kod}`)); anaSayfa();
   };
+}
+
+function csvYap(a) {
+  const { sorular, d, liste } = raporVerisi(a);
+  const q = h => `"${String(h ?? "").replace(/"/g, '""')}"`;
+  const satir = [[a.title], ["Tarih", new Date(a.date || Date.now()).toLocaleString("tr-TR")], [],
+    ["Sıra", "Ad", "Puan", "Doğru", "Yanlış", "Boş", "Süre (sn)", ...sorular.map((_, i) => "S" + (i + 1))]];
+  liste.forEach((p, i) => {
+    let cev = 0;
+    const h = sorular.map((s, j) => { const x = d(j, p.uid); if (!x) return "-"; cev++; return `${HARF[x.c]} ${x.ok ? "✔" : "✘"} (${(x.ms / 1000).toFixed(1).replace(".", ",")} sn)`; });
+    satir.push([i + 1, p.name, p.score || 0, p.correct || 0, cev - (p.correct || 0), sorular.length - cev, ((p.time || 0) / 1000).toFixed(1).replace(".", ","), ...h]);
+  });
+  satir.push([], ["Soru", "Metin", "A", "B", "C", "D", "Doğru Cevap", "Doğru Sayısı"]);
+  sorular.forEach((s, i) => {
+    const dog = liste.filter(p => d(i, p.uid)?.ok).length;
+    satir.push(["S" + (i + 1), s.text, ...[0, 1, 2, 3].map(j => s.options[j] || ""), HARF[s.correct], dog + " / " + liste.length]);
+  });
+  return "﻿" + satir.map(r => r.map(q).join(";")).join("\r\n");
+}
+
+function indir(ad, icerik, tur) {
+  const el = document.createElement("a");
+  el.href = URL.createObjectURL(new Blob([icerik], { type: tur }));
+  el.download = ad; el.click();
 }
 
 async function odayiSil(kod) {
@@ -529,6 +828,7 @@ async function soruKapat() {
       u[yol + "correct"] = (p.correct || 0) + (ok ? 1 : 0);
       u[yol + "time"] = (p.time || 0) + (ok ? gecen : 0);
       u[yol + "last"] = { idx: k, ok, pts, answered: !!a };
+      u[`keys/${g.kod}/detay/${k}/${uid}`] = { c: a && typeof a.c === "number" ? a.c : -1, ok, pts, ms: Math.round(gecen) };
     }
     u[`keys/${g.kod}/scored/${k}`] = true;
     u[`rooms/${g.kod}/status`] = "reveal";
@@ -544,6 +844,7 @@ async function sonraki() {
   if (i < G.questions.length) return soruBaslat(i);
   G.kilit = true;
   try {
+    await arsivOlustur(G.kod);
     await D.update(D.ref(db, `rooms/${G.kod}`), { status: "finished", question: null, finishedAt: D.serverTimestamp() });
     localStorage.removeItem("by_aktif");
   } catch (e) { alert("Hata: " + (e.code || e.message)); }

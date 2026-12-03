@@ -28,7 +28,7 @@ Toplam süre yaklaşık 15 dakikadır ve bu işlem yalnızca bir kez yapılır.
 ## 3. Güvenlik kurallarını yapıştırın
 1. Realtime Database sayfasında **Kurallar (Rules)** sekmesine geçin.
 2. Oradaki her şeyi silin.
-3. `database.rules.json` dosyasını Not Defteri ile açın. İçindeki her `ogretmen@ornek.com` yazısını **kendi öğretmen e-postanızla** değiştirin. Bu yazı 8 yerde geçiyor; Not Defteri'nde **Düzen → Değiştir → Tümünü değiştir** komutunu kullanabilirsiniz. E-postayı **küçük harflerle** yazın.
+3. `database.rules.json` dosyasını Not Defteri ile açın. İçindeki her `ogretmen@ornek.com` yazısını **kendi öğretmen e-postanızla** değiştirin. Bu yazı 10 yerde geçiyor; Not Defteri'nde **Düzen → Değiştir → Tümünü değiştir** komutunu kullanabilirsiniz. E-postayı **küçük harflerle** yazın.
 4. Dosyanın tamamını kopyalayıp Firebase'e yapıştırın ve **Yayınla (Publish)** deyin.
 
 > Bu kurallar öğrencilerin doğru cevapları görmesini, başkasının yerine cevap vermesini ve süre bittikten sonra cevap göndermesini engeller.

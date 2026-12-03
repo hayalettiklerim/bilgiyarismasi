@@ -1,5 +1,9 @@
 {
   "rules": {
+    "archive": {
+      ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+      ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
+    },
     "library": {
       ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
       ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
