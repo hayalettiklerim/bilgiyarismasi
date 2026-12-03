@@ -567,7 +567,9 @@ Yanlış</pre>
       <li>Reddedilen öğrenci o cihazdan bu odaya tekrar istek gönderemez.</li>
       <li>Yarışma başladıktan sonra gelen istekler soru ekranında da görünür; geç gelen öğrenciyi oradan onaylayabilirsiniz.</li>
       <li>Onaylanmamış kişiler soru cevaplayamaz, puan alamaz ve sıralamada görünmez. Bu kural sunucu tarafından da uygulanır.</li>
-      <li>Onaylı bir öğrenciyi isminin yanındaki <b>×</b> ile çıkarabilirsiniz. Çıkarılan öğrenci tekrar istek gönderebilir.</li>
+      <li>Bekleme ekranında onaylı bir öğrenciyi isminin yanındaki <b>×</b> ile çıkarabilirsiniz; tekrar istek gönderebilir.</li>
+      <li><b>Yarışma sırasında</b> soru ekranının üstündeki <b>👥 Yarışmacılar</b> düğmesiyle tüm listeyi açın. Her öğrencinin puanı, sekme sayısı ve durumu görünür:
+        <b>🚫 At</b> (çıkarır, tekrar giremez), <b>🔒 Kilitle</b> (kalır ama cevap veremez), <b>🔓 Kilidi aç</b> (otomatik ya da elle kilitlenmiş öğrenciyi yarışmaya döndürür; sayaç sıfırlanır).</li>
     </ul>
     <h3>🚫 Uygunsuz ad filtresi</h3>
     <p>Kaba ve hakaret içeren adlar giriş ekranında engellenir; "5ik", "s.i.k" gibi gizlenmiş yazımlar da yakalanır. Ayrıca en az 2 harf zorunludur, sadece rakam, emoji ya da bağlantı ad olarak kabul edilmez. Filtreden kaçan olursa onay adımında reddedebilirsiniz.</p>
@@ -577,6 +579,7 @@ Yanlış</pre>
       <li>Soru ekranında <b>"Bu soruda sekme/uygulama değiştirenler"</b> kutusu çıkar: kaç kez ve kaç saniye; hâlâ dışarıdaysa kırmızı yanıp söner.</li>
       <li>Sıralamada adın yanında <b>⚠️</b> ve toplam sayı görünür. Sonuç raporunda <b>⚠️ Sekme</b> sütunu ve ilgili sorunun hücresinde ⚠ işareti olur; Excel'e de aktarılır.</li>
       <li>1 saniyeden kısa odak kayıpları (yanlışlıkla tıklama gibi) sayılmaz.</li>
+      <li><b>🔒 Otomatik kilit:</b> Oda açarken belirlediğiniz sayıda (varsayılan <b>2</b>) başka ekrana geçen öğrencinin yarışması kilitlenir. İlk geçişte öğrenciye "bir kez daha geçersen kilitlenecek" uyarısı çıkar. Kilitli öğrenci soru göremez ve cevap veremez; o ana kadarki puanı kalır, sıralamada 🔒 ile görünür. 0 yazarsanız kilitleme yapılmaz.</li>
       <li>Öğrencilere bekleme ekranında bu takibin yapıldığı açıkça yazılır; geri döndüklerinde de "öğretmenine bildirildi" uyarısı görürler.</li>
       <li><b>Not:</b> Bu bir uyarı sistemidir, kesin kanıt değildir. Bildirim, arama ya da ekranın kilitlenmesi de işaret oluşturabilir. Puanı otomatik düşürmez; değerlendirmeyi siz yaparsınız.</li>
     </ul>
@@ -647,7 +650,14 @@ document.addEventListener("paste", async e => {
 document.addEventListener("click", async e => {
   if (!G) return;
   const onay = e.target.closest("[data-onay]"), red = e.target.closest("[data-red]"), hepsi = e.target.closest("[data-hepsi]");
+  const at = e.target.closest("[data-at]"), kilitle = e.target.closest("[data-kilitle]"), kilitac = e.target.closest("[data-kilitac]");
+  if (e.target.closest("#panelAc")) { panelAcik = true; $("oyuncuPanel").hidden = false; panelCiz(); return; }
+  if (e.target.closest("[data-panelkapat]") || e.target.id === "oyuncuPanel") { panelAcik = false; $("oyuncuPanel").hidden = true; return; }
   try {
+    if (at && confirm(`${at.dataset.ad} yarışmadan atılsın mı? Bu odaya tekrar giremez.`))
+      await D.update(D.ref(db), { [`players/${G.kod}/${at.dataset.at}`]: null, [`rooms/${G.kod}/ban/${at.dataset.at}`]: true });
+    if (kilitle) await D.set(D.ref(db, `players/${G.kod}/${kilitle.dataset.kilitle}/kilit`), true);
+    if (kilitac) await D.update(D.ref(db, `players/${G.kod}/${kilitac.dataset.kilitac}`), { kilit: false, affet: sekmeToplam(kilitac.dataset.kilitac) });
     if (onay) await D.set(D.ref(db, `players/${G.kod}/${onay.dataset.onay}/ok`), true);
     if (red && confirm(`${red.dataset.ad} reddedilsin mi? Bu cihazdan tekrar katılamaz.`))
       await D.update(D.ref(db), { [`players/${G.kod}/${red.dataset.red}`]: null, [`rooms/${G.kod}/ban/${red.dataset.red}`]: true });
@@ -666,6 +676,7 @@ function baslatAyarlari(q) {
     <h2>${esc(q.title)}</h2><p class="muted">${q.questions.length} soru</p>
     <label class="ayar"><input type="checkbox" id="onay" checked> 🛂 Katılım için onayım gereksin (onaylamadığım kimse yarışamaz)</label>
     <label class="ayar"><input type="checkbox" id="sekme" checked> 🛡️ Sekme / uygulama değiştirenleri işaretle</label>
+    <label class="ayar" style="padding-left:32px">🔒 <input type="number" id="sekmeLimit" value="2" min="0" max="10"> kez başka ekrana geçen öğrencinin yarışması kilitlensin <span class="muted">(0 = kilitleme)</span></label>
     <label class="ayar"><input type="checkbox" id="hiz" checked> Hızlı cevaba daha çok puan (500–1000 arası)</label>
     <label class="ayar"><input type="checkbox" id="kSoru"> Soruların sırasını karıştır</label>
     <label class="ayar"><input type="checkbox" id="kSik"> Şıkların sırasını karıştır</label>
@@ -682,7 +693,7 @@ function baslatAyarlari(q) {
     const z = $("zaman").value ? new Date($("zaman").value).getTime() : null;
     if (z && z < Date.now()) { alert("Seçtiğiniz saat geçmişte kaldı."); return $("ac").disabled = false; }
     try {
-      await odaAc(q, { onay: $("onay").checked, sekmeTakip: $("sekme").checked, speedBonus: $("hiz").checked, shuffleQ: $("kSoru").checked, shuffleO: $("kSik").checked,
+      await odaAc(q, { onay: $("onay").checked, sekmeTakip: $("sekme").checked, sekmeLimit: $("sekme").checked ? Math.max(0, Math.min(10, +$("sekmeLimit").value || 0)) : 0, speedBonus: $("hiz").checked, shuffleQ: $("kSoru").checked, shuffleO: $("kSik").checked,
         autoAdvance: $("oto").checked, revealSec: Math.max(3, +$("goster").value || 8) }, z);
     } catch (e) { alert("Oda açılamadı: " + (e.code || e.message)); $("ac").disabled = false; }
   };
@@ -704,7 +715,7 @@ async function odaAc(q, ayar, startAt) {
   if (ayar.shuffleQ) karistir(sorular);
   await D.set(D.ref(db, `keys/${kod}`), { title: q.title, questions: sorular, settings: ayar });
   await D.set(D.ref(db, `rooms/${kod}`), { title: q.title, status: "lobby", total: sorular.length,
-    createdAt: D.serverTimestamp(), startAt: startAt || null, speedBonus: !!ayar.speedBonus, onay: !!ayar.onay, sekmeTakip: !!ayar.sekmeTakip });
+    createdAt: D.serverTimestamp(), startAt: startAt || null, speedBonus: !!ayar.speedBonus, onay: !!ayar.onay, sekmeTakip: !!ayar.sekmeTakip, sekmeLimit: ayar.sekmeLimit || 0 });
   localStorage.setItem("by_aktif", kod);
   oyunBaslat(kod, { title: q.title, questions: sorular, settings: ayar });
 }
@@ -734,18 +745,43 @@ function oyunBaslat(kod, veri) {
   g.abs.push(D.onValue(D.ref(db, `players/${kod}`), s => {
     if (G !== g) return;
     g.players = s.val() || {};
-    oyuncuGuncelle();
+    oyuncuGuncelle(); kilitKontrol(); panelCiz();
   }));
   g.abs.push(D.onValue(D.ref(db, `flags/${kod}`), s => {
     if (G !== g) return;
     g.flags = s.val() || {};
     sekmeGuncelle(); const l = $("lider"); if (l) l.innerHTML = liderHtml(10);
+    kilitKontrol(); panelCiz();
   }, () => {}));
   g.sayac = setInterval(tik, 200);
 }
 
 const onayli = () => onayliOyuncular(G.room, G.players);
 const sekmeToplam = uid => Object.values(G?.flags?.[uid] || {}).reduce((t, x) => t + ((x && x.n) || 0), 0);
+
+function kilitKontrol() {
+  const r = G?.room; if (!r || !r.sekmeTakip || !(r.sekmeLimit > 0) || r.status === "finished") return;
+  const u = {};
+  for (const [uid, p] of Object.entries(onayli())) {
+    if (p.kilit === true) continue; // zaten kilitli (kilit açılınca sayaç "affet" ile sıfırlanır)
+    if (sekmeToplam(uid) - (p.affet || 0) >= r.sekmeLimit) u[`players/${G.kod}/${uid}/kilit`] = true;
+  }
+  if (Object.keys(u).length) D.update(D.ref(db), u).catch(() => {});
+}
+
+function panelCiz() {
+  const el = $("oyuncuPanel"); if (!el || !G) return;
+  const L = sirala(onayli());
+  el.querySelector(".panel-govde").innerHTML = L.length ? `<table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>⚠️</th><th>Durum</th><th></th></tr></thead><tbody>${L.map((p, i) => {
+    const sk = sekmeToplam(p.uid);
+    return `<tr class="${p.kilit ? "kilitli-satir" : ""}"><td>${i + 1}</td><td><b>${esc(p.name)}</b></td><td>${p.score || 0}</td><td>${sk ? `<span class="sekme-isaret">${sk}</span>` : "–"}</td>
+      <td>${p.kilit ? "🔒 Kilitli" : "✅ Yarışıyor"}</td>
+      <td class="satir" style="justify-content:flex-end;flex-wrap:nowrap">
+        ${p.kilit ? `<button class="btn sm green" data-kilitac="${p.uid}">🔓 Kilidi aç</button>` : `<button class="btn sm ghost" data-kilitle="${p.uid}">🔒 Kilitle</button>`}
+        <button class="btn sm red" data-at="${p.uid}" data-ad="${esc(p.name)}">🚫 At</button></td></tr>`; }).join("")}</tbody></table>`
+    : `<p class="muted">Yarışmada kimse yok.</p>`;
+  const b = $("panelAc"); if (b) b.textContent = `👥 Yarışmacılar (${L.length})`;
+}
 
 function sekmeGuncelle() {
   const el = $("sekmeKutu"); if (!el || !G?.room) return;
@@ -842,7 +878,7 @@ function oyuncuGuncelle() {
 
 function liderHtml(adet) {
   return `<ul class="lider">${sirala(onayli()).slice(0, adet).map((p, i) =>
-    `<li><span class="no">${i + 1}</span>${esc(p.name)}${sekmeToplam(p.uid) ? ` <span class="sekme-isaret" title="Sekme/uygulama değiştirme">⚠️${sekmeToplam(p.uid)}</span>` : ""}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
+    `<li><span class="no">${i + 1}</span>${esc(p.name)}${sekmeToplam(p.uid) ? ` <span class="sekme-isaret" title="Sekme/uygulama değiştirme">⚠️${sekmeToplam(p.uid)}</span>` : ""}${p.kilit ? ` <span title="Yarışması kilitli">🔒</span>` : ""}<span class="muted" style="margin-left:auto">${p.correct || 0} doğru</span><span class="p" style="margin-left:14px">${p.score || 0}</span></li>`).join("")}</ul>`;
 }
 
 function hizliHtml(L, buyuk = false) {
@@ -853,13 +889,22 @@ function hizliHtml(L, buyuk = false) {
     <div class="hizli-liste">${L.map((x, i) => `<span class="hizli-kisi ${i === 0 ? "ilk" : ""}">${madalya[i]} ${esc(x.name)} <small>${(x.ms / 1000).toFixed(1)} sn</small></span>`).join("")}</div></div>`;
 }
 
+let panelAcik = false;
+function panelHtml() {
+  return `<div id="oyuncuPanel" class="panel-arka" ${panelAcik ? "" : "hidden"}><div class="panel">
+    <div class="satir" style="justify-content:space-between"><h2 style="margin:0">👥 Yarışmacılar</h2><button class="btn ghost sm" data-panelkapat="1">✖ Kapat</button></div>
+    <p class="muted">🚫 <b>At</b>: öğrenci yarışmadan çıkarılır ve bu odaya tekrar giremez. 🔒 <b>Kilitle</b>: yarışmada kalır ama cevap veremez.</p>
+    <div class="panel-govde"></div></div></div>`;
+}
+
 function soruCiz() {
   const r = G.room, q = G.questions[r.index];
   goster(`<div class="topbar">
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
       <span class="sayac-kutu">✋ <span id="cevapSay">${G.cevapSay}</span> / <span id="oyuncuSay2">${Object.keys(onayli()).length}</span> cevap</span>
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Oda ${esc(G.kod)}</span>
-      <button id="erken" class="btn ghost sm">⏹ Süreyi bitir</button></div>
+      <span class="satir"><button id="panelAc" class="btn ghost sm">👥 Yarışmacılar</button><button id="erken" class="btn ghost sm">⏹ Süreyi bitir</button></span></div>
+    ${panelHtml()}
     <div class="bar"><div id="bar"></div></div>
     ${q.text ? `<div class="qtext proj ${q.image ? "sik" : ""}">${esc(q.text)}</div>` : ""}
     <div id="kalan" class="timer-big"></div>
@@ -867,7 +912,7 @@ function soruCiz() {
     <div id="bekleyenler" class="yuzen" hidden></div>
     ${q.image ? `<div class="ikili">${gorselHtml(q.image, "proj")}<div class="answers proj tek">` : `<div class="answers proj">`}${q.options.map((o, j) => `<div class="ans c${j}"><span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></div>`).join("")}</div>${q.image ? "</div>" : ""}`);
   $("erken").onclick = () => { if (!G.kilit) soruKapat(); };
-  sekmeGuncelle(); oyuncuGuncelle();
+  sekmeGuncelle(); oyuncuGuncelle(); panelCiz();
 }
 
 function cevapCiz() {
@@ -875,7 +920,8 @@ function cevapCiz() {
   const say = r.reveal?.counts || [], dogru = r.reveal?.correct;
   goster(`<div class="topbar">
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
-      <span class="sayac-kutu" id="otoSay"></span></div>
+      <span class="satir"><span class="sayac-kutu" id="otoSay"></span><button id="panelAc" class="btn ghost sm">👥 Yarışmacılar</button></span></div>
+    ${panelHtml()}
     ${q.text ? `<div class="qtext">${esc(q.text)}</div>` : ""}
     ${gorselHtml(q.image, "kucuk")}
     <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j} ${j === dogru ? "dogru" : "soluk"}">
@@ -885,7 +931,7 @@ function cevapCiz() {
     <div id="bekleyenler" class="yuzen" hidden></div>
     <div class="card" style="margin-top:16px"><h2>📊 Sıralama</h2><div id="lider">${liderHtml(10)}</div>
       <button id="ileri" class="btn big">${son ? "🏆 Sonuçları Göster" : "Sonraki Soru ➜"}</button></div>`);
-  sekmeGuncelle(); oyuncuGuncelle();
+  sekmeGuncelle(); oyuncuGuncelle(); panelCiz();
   $("ileri").onclick = () => {
     $("ileri").disabled = true;
     const g = G, dene = () => { if (G !== g || G.room.status !== "reveal") return; G.kilit ? setTimeout(dene, 150) : sonraki(); };
@@ -912,7 +958,7 @@ async function arsivOlustur(kod) {
   const k = kS.val(); if (!k) return null;
   const oyuncu = {};
   for (const [uid, p] of Object.entries(onayliOyuncular({ onay: rS.val() }, pS.val() || {})))
-    oyuncu[uid] = { name: p.name || "?", score: p.score || 0, correct: p.correct || 0, time: p.time || 0, joinedAt: p.joinedAt || 0 };
+    oyuncu[uid] = { name: p.name || "?", score: p.score || 0, correct: p.correct || 0, time: p.time || 0, joinedAt: p.joinedAt || 0, kilit: !!p.kilit };
   const arsiv = { kod, title: k.title, date: Date.now(),
     questions: Object.values(k.questions || {}).map(s => ({ text: s.text || "", options: Object.values(s.options || {}), correct: s.correct, gorsel: !!s.image })),
     players: oyuncu, detay: k.detay || {}, sekme: (fS && fS.val()) || {} };
@@ -957,7 +1003,7 @@ function raporCiz(a, canli = false) {
     <div class="card"><h2>🏅 Sıralama</h2><p class="muted ekranda">${tarih} · Oda ${esc(a.kod)} · ${liste.length} katılımcı</p>
       <table><thead><tr><th>Sıra</th><th>Ad</th><th>Puan</th><th>Doğru</th><th>Yanlış</th><th>Boş</th><th>Süre (sn)</th><th title="Soru sırasında sekme/uygulama değiştirme sayısı">⚠️ Sekme</th></tr></thead>
       <tbody>${liste.map((p, i) => { let cev = 0; sorular.forEach((_, j) => { if (d(j, p.uid)) cev++; });
-        return `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0}</td><td>${cev - (p.correct || 0)}</td><td>${sorular.length - cev}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td><td>${skT(p.uid) ? `<b class="sekme-isaret">⚠️ ${skT(p.uid)}</b>` : "–"}</td></tr>`; }).join("") ||
+        return `<tr><td><b>${i + 1}</b></td><td>${esc(p.name)}${p.kilit ? ` <span title="Yarışması kilitlendi">🔒</span>` : ""}</td><td><b>${p.score || 0}</b></td><td>${p.correct || 0}</td><td>${cev - (p.correct || 0)}</td><td>${sorular.length - cev}</td><td>${((p.time || 0) / 1000).toFixed(1)}</td><td>${skT(p.uid) ? `<b class="sekme-isaret">⚠️ ${skT(p.uid)}</b>` : "–"}</td></tr>`; }).join("") ||
         `<tr><td colspan="8">Katılımcı yok.</td></tr>`}</tbody></table>
       <p class="muted">Eşit puanda, doğru cevaplarını daha kısa toplam sürede veren öne geçer.</p></div>
     <div class="card sayfa-kir"><h2>📋 Öğrenci Cevapları</h2>
@@ -992,7 +1038,7 @@ function csvYap(a) {
   liste.forEach((p, i) => {
     let cev = 0;
     const h = sorular.map((s, j) => { const x = d(j, p.uid), u = sk(j, p.uid) ? " ⚠" : ""; if (!x) return "-" + u; cev++; return `${HARF[x.c]} ${x.ok ? "✔" : "✘"} (${(x.ms / 1000).toFixed(1).replace(".", ",")} sn)${u}`; });
-    satir.push([i + 1, p.name, p.score || 0, p.correct || 0, cev - (p.correct || 0), sorular.length - cev, ((p.time || 0) / 1000).toFixed(1).replace(".", ","), skT(p.uid), ...h]);
+    satir.push([i + 1, p.name + (p.kilit ? " (kilitlendi)" : ""), p.score || 0, p.correct || 0, cev - (p.correct || 0), sorular.length - cev, ((p.time || 0) / 1000).toFixed(1).replace(".", ","), skT(p.uid), ...h]);
   });
   satir.push([], ["Soru", "Metin", "A", "B", "C", "D", "Doğru Cevap", "Doğru Sayısı"]);
   sorular.forEach((s, i) => {
@@ -1029,7 +1075,7 @@ function tik() {
       if (el) el.textContent = Math.ceil(kalan / 1000);
       if (bar) bar.style.width = Math.min(100, kalan / (r.qEnd - r.qStart) * 100) + "%";
     }
-    const n = Object.keys(onayli()).length;
+    const n = Object.values(onayli()).filter(p => !p.kilit).length;
     if (!G.kilit && (now > r.qEnd + 800 || (n > 0 && G.cevapSay >= n && now >= r.qStart))) soruKapat();
   }
   if (r.status === "closed" && !G.kilit) soruKapat();
@@ -1063,6 +1109,7 @@ async function soruKapat() {
     const sure = q.duration * 1000, sayim = q.options.map(() => 0), u = {}, hizlilar = [];
     for (const [uid, p] of Object.entries(oyuncu)) {
       if (r.onay && !p.ok) continue;
+      if (p.kilit) { u[`players/${g.kod}/${uid}/last`] = { idx: k, ok: false, pts: 0, answered: false }; continue; }
       const a = cevap[uid];
       let ok = false, pts = 0, gecen = 0;
       if (a && typeof a.c === "number") {

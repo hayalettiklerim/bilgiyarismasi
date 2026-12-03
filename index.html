@@ -103,7 +103,7 @@ function girisFormu(k, a, mesaj = "") {
 
 function odayaGir(k, a) {
   kod = k; ad = a; oyuncular = {}; oda = null; sonGorunum = "";
-  cevaplar = JSON.parse(localStorage.getItem("by_cvp_" + kod) || "{}");
+  cevaplar = JSON.parse(localStorage.getItem("by_cvp_" + kod + "_" + uid) || "{}");
   let odaGeldi = false, oyuncuGeldi = false;
   abOda = D.onValue(D.ref(db, `rooms/${kod}`), s => {
     oda = s.val(); odaGeldi = true;
@@ -111,11 +111,15 @@ function odayaGir(k, a) {
     if (oyuncuGeldi) ciz();
   });
   abOyuncu = D.onValue(D.ref(db, `players/${kod}`), s => {
+    const onceki = oyuncular[uid];
     oyuncular = s.val() || {}; oyuncuGeldi = true;
-    if (!oyuncular[uid]) return cik(oda?.ban?.[uid] ? "Öğretmen katılım isteğini onaylamadı." : "Öğretmen seni yarışmadan çıkardı.");
+    if (!oyuncular[uid]) {
+      const bekliyordu = onceki && oda?.onay && !onceki.ok;
+      return cik(bekliyordu ? "Öğretmen katılım isteğini onaylamadı." : "Öğretmen seni yarışmadan çıkardı. Bu yarışmaya tekrar giremezsin.");
+    }
     if (!odaGeldi) return;
     const g = sonGorunum.split(":")[0];
-    if (["lobi", "cevap", "son", ""].includes(g)) ciz(true);
+    if (["lobi", "cevap", "son", "", "kilitli"].includes(g)) ciz(true);
   });
   clearInterval(sayac);
   sayac = setInterval(tik, 100);
@@ -132,6 +136,7 @@ function gorunum() {
   if (!oda) return "yok";
   const s = oda.status, k = oda.currentKey, now = serverNow();
   if (s !== "finished" && oda.onay && !oyuncular[uid]?.ok) return "onay";
+  if (s !== "finished" && kilitliyim()) return "kilitli";
   if (s === "lobby") return "lobi";
   if (s === "question") {
     if (cevaplar[k] !== undefined) return "bekle:" + k;
@@ -162,7 +167,13 @@ function ciz(zorla = false) {
   const q = oda?.question || {};
   const no = (oda?.index ?? 0) + 1, top = oda?.total ?? 0;
 
-  if (tur === "onay") {
+  if (tur === "kilitli") {
+    goster(`<div class="card narrow center kilit-kart">
+      <div class="big-emoji">🔒</div><h2>Yarışman kilitlendi</h2>
+      <p>Soru sırasında <b>${oda.sekmeLimit} kez</b> başka bir ekrana geçtiğin için bu yarışmada artık cevap veremiyorsun.</p>
+      <p class="muted">Bir yanlışlık olduysa öğretmenine söyle; kilidi açabilir. Yarışma bitince sonuçları burada görebilirsin.</p></div>`);
+  }
+  else if (tur === "onay") {
     goster(ust() + `<div class="card narrow center">
       <div class="big-emoji">🛂</div><h2>Öğretmen onayı bekleniyor</h2>
       <p>Adın: <b>${esc(ad)}</b></p>
@@ -179,7 +190,7 @@ function ciz(zorla = false) {
       <div id="baslangic" class="countdown"></div>
       <p class="muted">${Object.keys(gorunen()).length} yarışmacı hazır</p>
       <div class="chips">${isimler}</div>
-      ${oda.sekmeTakip ? `<p class="sekme-not">🛡️ Soru sırasında başka bir sekmeye ya da uygulamaya geçersen öğretmenine bildirilir.</p>` : ""}</div>`);
+      ${oda.sekmeTakip ? `<p class="sekme-not">🛡️ Soru sırasında başka bir sekmeye ya da uygulamaya geçersen öğretmenine bildirilir.${oda.sekmeLimit > 0 ? ` <b>${oda.sekmeLimit} kez geçersen yarışman kilitlenir.</b>` : ""}</p>` : ""}</div>`);
   }
   else if (tur === "hazir") {
     ses("basla");
@@ -294,10 +305,11 @@ function tik() {
 
 // ---- Sekme / uygulama değiştirme takibi
 let disarida = false, disariBas = 0, disariKey = null, sayildi = false, disariZaman = null;
-function sekmeKayit() { return JSON.parse(localStorage.getItem("by_sekme_" + kod) || "{}"); }
+function sekmeKayit() { return JSON.parse(localStorage.getItem("by_sekme_" + kod + "_" + uid) || "{}"); }
 function takipAktif() {
   if (!oda || !oda.sekmeTakip || oda.status !== "question" || !uid || !oyuncular[uid]) return false;
   if (oda.onay && !oyuncular[uid].ok) return false;
+  if (kilitliyim()) return false;
   const now = serverNow(); return now >= oda.qStart && now <= oda.qEnd;
 }
 function sekmeYaz(k, simdi) {
@@ -308,7 +320,7 @@ function say() {
   if (!disarida || sayildi) return;
   sayildi = true;
   const t = sekmeKayit(); const r = t[disariKey] || { n: 0, ms: 0 }; r.n++; t[disariKey] = r;
-  localStorage.setItem("by_sekme_" + kod, JSON.stringify(t));
+  localStorage.setItem("by_sekme_" + kod + "_" + uid, JSON.stringify(t));
   sekmeYaz(disariKey, true);
 }
 function disariCik() {
@@ -323,9 +335,20 @@ function iceriGel() {
   disarida = false;
   if (!sayildi && sure < 1000) return;
   if (!sayildi) { disarida = true; say(); disarida = false; }
-  const t = sekmeKayit(); const r = t[disariKey]; if (r) { r.ms += sure; localStorage.setItem("by_sekme_" + kod, JSON.stringify(t)); }
+  const t = sekmeKayit(); const r = t[disariKey]; if (r) { r.ms += sure; localStorage.setItem("by_sekme_" + kod + "_" + uid, JSON.stringify(t)); }
   sekmeYaz(disariKey, false);
-  bildir("⚠️ Başka bir sekmeye ya da uygulamaya geçtin. Bu durum öğretmenine bildirildi.");
+  const lim = oda?.sekmeLimit || 0, kalan = lim - sekmeSayim();
+  if (lim > 0 && kalan <= 0) { ses("yanlis"); ciz(true); bildir("🔒 Yarışman kilitlendi: " + lim + " kez başka ekrana geçtin."); }
+  else if (lim > 0) bildir(`⚠️ Başka bir ekrana geçtin (${sekmeSayim()}. uyarı). ${kalan === 1 ? "Bir kez daha geçersen" : kalan + " kez daha geçersen"} yarışman kilitlenecek!`);
+  else bildir("⚠️ Başka bir sekmeye ya da uygulamaya geçtin. Bu durum öğretmenine bildirildi.");
+}
+function sekmeSayim() {
+  const t = sekmeKayit(); return Object.values(t).reduce((a, x) => a + (x.n || 0), 0) - (oyuncular[uid]?.affet || 0);
+}
+function kilitliyim() {
+  const ben = oyuncular[uid]; if (!ben) return false;
+  if (ben.kilit) return true;
+  return !!(oda?.sekmeTakip && oda.sekmeLimit > 0 && sekmeSayim() >= oda.sekmeLimit);
 }
 document.addEventListener("visibilitychange", () => document.hidden ? disariCik() : iceriGel());
 window.addEventListener("blur", disariCik);
@@ -337,10 +360,11 @@ function bildir(m) {
 }
 
 function cevapla(j) {
+  if (kilitliyim()) return ciz(true);
   const k = oda.currentKey;
   if (cevaplar[k] !== undefined) return;
   cevaplar[k] = j;
-  localStorage.setItem("by_cvp_" + kod, JSON.stringify(cevaplar));
+  localStorage.setItem("by_cvp_" + kod + "_" + uid, JSON.stringify(cevaplar));
   ses("tik");
   ciz();
   D.set(D.ref(db, `answers/${kod}/${k}/${uid}`), { c: j, t: D.serverTimestamp() })

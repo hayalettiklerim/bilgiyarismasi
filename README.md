@@ -34,6 +34,8 @@ Sınıf içinde **aynı anda**, **süreli** ve **sıralamalı** bilgi yarışmas
 - 🛂 **Katılım onayı:** Öğrenciler öğretmen onaylamadan yarışamaz. Reddedilen kişi o cihazdan tekrar katılamaz. Geç gelenler yarışma sırasında da onaylanabilir.
 - 🚫 **Uygunsuz ad filtresi:** Kaba ve hakaret içeren adlar engellenir, "5ik" ya da "s.i.k" gibi gizlenmiş yazımlar da yakalanır.
 - ⚠️ **Sekme değiştirme takibi:** Soru sırasında başka sekmeye ya da uygulamaya geçen öğrenci tahtada ve raporda işaretlenir. Öğrenciler bu takip konusunda bilgilendirilir.
+- 🔒 **Otomatik kilit:** Belirlenen sayıda (varsayılan 2) başka ekrana geçen öğrencinin yarışması kilitlenir. İlk geçişte öğrenci uyarılır, öğretmen kilidi açabilir.
+- 👥 **Yarışma sırasında yönetim:** Tüm yarışmacılar tek panelde görünür. Öğrenci atılabilir, kilitlenebilir ya da kilidi açılabilir.
 - 📊 **Canlı takip:** Kaç kişinin cevapladığı, her şıkkı kaç kişinin seçtiği, ara sıralama.
 
 ### Sonuçlar
