@@ -1,19 +1,19 @@
 // =====================================================================
-//  FIREBASE AYARLARI — Bu dosyayı KENDİ bilgilerinizle doldurun.
-//  Firebase Konsolu > Proje Ayarları > Genel > "Uygulamalarınız" bölümündeki
-//  firebaseConfig kutusundaki değerleri aşağıya aynen kopyalayın.
+//  FIREBASE AYARLARI — okul-bilgi-yarismasi projesi
 // =====================================================================
 
 export const firebaseConfig = {
-  apiKey: "BURAYA_API_KEY",
-  authDomain: "BURAYA_PROJE.firebaseapp.com",
-  databaseURL: "BURAYA_VERITABANI_ADRESI",   // örn: https://proje-default-rtdb.europe-west1.firebasedatabase.app
-  projectId: "BURAYA_PROJE",
-  storageBucket: "BURAYA_PROJE.appspot.com",
-  messagingSenderId: "BURAYA",
-  appId: "BURAYA"
+  apiKey: "AIzaSyAZvshbgVMeUC14e_H5qdUjPy-ufHt6Btk",
+  authDomain: "okul-bilgi-yarismasi.firebaseapp.com",
+  databaseURL: "https://okul-bilgi-yarismasi-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "okul-bilgi-yarismasi",
+  storageBucket: "okul-bilgi-yarismasi.firebasestorage.app",
+  messagingSenderId: "924220671062",
+  appId: "1:924220671062:web:a4769a69aa46133e6ea7f7",
+  measurementId: "G-0HVZPQKGE3"
 };
 
 // Öğretmen (yönetici) hesabının e-posta adresi — KÜÇÜK harflerle yazın.
-// Aynı adresi Firebase Kurallarına (database.rules.json) da yazmalısınız.
-export const OGRETMEN_EPOSTA = "ogretmen@ornek.com";
+// Firebase > Authentication > Users bölümüne eklediğiniz e-postanın AYNISI olmalı.
+// Aynı adres Realtime Database > Rules (kurallar) içinde de yazmalı.
+export const OGRETMEN_EPOSTA = "srdrspr@gmail.com";

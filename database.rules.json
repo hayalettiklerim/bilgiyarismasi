@@ -1,23 +1,23 @@
 {
   "rules": {
     "library": {
-      ".read": "auth != null && auth.token.email == 'ogretmen@ornek.com'",
-      ".write": "auth != null && auth.token.email == 'ogretmen@ornek.com'"
+      ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+      ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
     },
     "keys": {
-      ".read": "auth != null && auth.token.email == 'ogretmen@ornek.com'",
-      ".write": "auth != null && auth.token.email == 'ogretmen@ornek.com'"
+      ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+      ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
     },
     "rooms": {
       "$kod": {
         ".read": "auth != null",
-        ".write": "auth != null && auth.token.email == 'ogretmen@ornek.com'"
+        ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
       }
     },
     "players": {
       "$kod": {
         ".read": "auth != null",
-        ".write": "auth != null && auth.token.email == 'ogretmen@ornek.com'",
+        ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
         "$uid": {
           ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('rooms').child($kod).child('status').exists() && root.child('rooms').child($kod).child('status').val() != 'finished'",
           ".validate": "newData.child('name').isString() && newData.child('name').val().length >= 2 && newData.child('name').val().length <= 24 && (data.exists() || (!newData.child('score').exists() && !newData.child('correct').exists() && !newData.child('time').exists() && !newData.child('last').exists()))"
@@ -26,8 +26,8 @@
     },
     "answers": {
       "$kod": {
-        ".read": "auth != null && auth.token.email == 'ogretmen@ornek.com'",
-        ".write": "auth != null && auth.token.email == 'ogretmen@ornek.com'",
+        ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+        ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
         "$soru": {
           "$uid": {
             ".write": "auth != null && auth.uid == $uid && !data.exists() && root.child('players').child($kod).child($uid).exists() && root.child('rooms').child($kod).child('status').val() == 'question' && root.child('rooms').child($kod).child('currentKey').val() == $soru && now >= root.child('rooms').child($kod).child('qStart').val() - 1000 && now <= root.child('rooms').child($kod).child('qEnd').val() + 1500",
