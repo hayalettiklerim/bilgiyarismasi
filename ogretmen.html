@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Öğretmen Paneli · Bilgi Yarışması</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
 <body>
 <div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
 
 <script type="module">
-import { ayarTamam, auth, db, A, D, OGRETMEN, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml } from "./common.js";
+import { ayarTamam, auth, db, A, D, OGRETMEN, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml } from "./common.js";
 
 const $app = document.getElementById("app");
-const goster = h => { $app.innerHTML = h; window.scrollTo(0, 0); };
+const goster = h => { document.querySelector(".buyut")?.remove(); $app.innerHTML = h; mat($app); window.scrollTo(0, 0); };
 const $ = id => document.getElementById(id);
 
 let kullanici = null, kutuphane = {}, abKutuphane = null, duzenlenen = null;
@@ -155,28 +158,102 @@ function listeCiz() {
     return;
   }
   el.innerHTML = ogeler.map(([id, q]) => `<div class="quiz">
-      <h3>${esc(q.title)}</h3><span class="muted">${(q.questions || []).length} soru</span>
+      <h3>${esc(q.title)}</h3><span class="muted">${(q.questions || []).length} soru${Object.values(q.questions || {}).some(s => s.img) ? " · 🖼 görselli" : ""}</span>
       <button class="btn green" data-act="baslat" data-id="${id}">▶ Yarışmayı Başlat</button>
       <div class="satir"><button class="btn ghost sm" data-act="duzenle" data-id="${id}">✏️ Düzenle</button>
       <button class="btn ghost sm" data-act="kopya" data-id="${id}">📄 Kopyala</button>
       <button class="btn ghost sm" data-act="sil" data-id="${id}">🗑 Sil</button></div></div>`).join("");
-  el.querySelectorAll("button[data-act]").forEach(b => b.onclick = () => {
+  el.querySelectorAll("button[data-act]").forEach(b => b.onclick = async () => {
     const id = b.dataset.id, q = JSON.parse(JSON.stringify(kutuphane[id]));
     q.id = id; q.questions = Object.values(q.questions || {});
     q.questions.forEach(s => s.options = Array.from({ length: 4 }, (_, j) => (s.options || [])[j] || ""));
+    if (b.dataset.act === "sil") {
+      if (confirm(`"${q.title}" silinsin mi?`)) D.update(D.ref(db), { ["library/" + id]: null, ["library_img/" + id]: null }).catch(() => D.remove(D.ref(db, "library/" + id)));
+      return;
+    }
+    b.disabled = true;
+    await gorselleriYukle(id, q);
     if (b.dataset.act === "baslat") baslatAyarlari(q);
     if (b.dataset.act === "duzenle") duzenle(q);
-    if (b.dataset.act === "kopya") { delete q.id; q.title += " (kopya)"; kaydet(q, true); }
-    if (b.dataset.act === "sil" && confirm(`"${q.title}" silinsin mi?`)) D.remove(D.ref(db, "library/" + id));
+    if (b.dataset.act === "kopya") { delete q.id; q.title += " (kopya)"; await kaydet(q, true); b.disabled = false; }
   });
 }
 
 async function kaydet(q, sessiz = false) {
   const id = q.id || D.push(D.ref(db, "library")).key;
   const veri = { title: q.title.trim() || "Adsız yarışma", updatedAt: Date.now(),
-    questions: q.questions.map(s => ({ text: s.text, options: s.options.map(o => o || ""), correct: s.correct, duration: s.duration })) };
-  try { await D.set(D.ref(db, "library/" + id), veri); q.id = id; if (!sessiz) anaSayfa(); }
-  catch (e) { alert("Kaydedilemedi: " + (e.code || e.message)); }
+    questions: q.questions.map(s => ({ text: s.text, options: s.options.map(o => o || ""), correct: s.correct, duration: s.duration, img: !!s.image })) };
+  const gorsel = {};
+  q.questions.forEach((s, i) => { if (s.image) gorsel["g" + i] = s.image; });
+  const varMi = Object.keys(gorsel).length > 0;
+  try {
+    await D.update(D.ref(db), { ["library/" + id]: veri, ["library_img/" + id]: varMi ? gorsel : null });
+    q.id = id; if (!sessiz) anaSayfa();
+  } catch (e) {
+    if (/PERMISSION/i.test(e.code || e.message || "") && varMi)
+      alert("Görselli soru kaydedilemedi: Firebase kuralları güncel değil.\n\nRealtime Database → Rules bölümüne yeni database.rules.json içeriğini yapıştırıp Publish deyin, sonra tekrar Kaydet'e basın.");
+    else alert("Kaydedilemedi: " + (e.code || e.message));
+  }
+}
+
+async function gorselleriYukle(id, q) {
+  if (!q.questions.some(s => s.img)) return;
+  try {
+    const g = (await D.get(D.ref(db, "library_img/" + id))).val() || {};
+    q.questions.forEach((s, i) => { if (g["g" + i]) s.image = g["g" + i]; });
+  } catch (e) { alert("Soru görselleri okunamadı (" + (e.code || e.message) + "). Firebase kurallarını güncelleyin."); }
+  q.questions.forEach(s => delete s.img);
+}
+
+function resimKucult(dosya, enBuyuk = 1000) {
+  return new Promise((tamam, hata) => {
+    if (!dosya || !/^image\//.test(dosya.type)) return hata("Bu bir resim dosyası değil.");
+    const img = new Image();
+    img.onload = () => {
+      const o = Math.min(1, enBuyuk / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * o)); c.height = Math.max(1, Math.round(img.height * o));
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      let k = 0.85, d = c.toDataURL("image/jpeg", k);
+      while (d.length > 200000 && k > 0.4) { k -= 0.1; d = c.toDataURL("image/jpeg", k); }
+      URL.revokeObjectURL(img.src); tamam(d);
+    };
+    img.onerror = () => hata("Resim açılamadı.");
+    img.src = URL.createObjectURL(dosya);
+  });
+}
+
+const MAT_DUGME = [
+  ["a⁄b", "\\frac{a}{b}", "Kesir"], ["x²", "x^{2}", "Üs"], ["x₁", "x_{1}", "Alt indis"], ["√x", "\\sqrt{x}", "Karekök"],
+  ["∛x", "\\sqrt[3]{x}", "Küpkök"], ["×", "\\times", "Çarpı"], ["÷", "\\div", "Bölü"], ["·", "\\cdot", "Nokta çarpım"],
+  ["±", "\\pm", "Artı-eksi"], ["≤", "\\leq", "Küçük eşit"], ["≥", "\\geq", "Büyük eşit"], ["≠", "\\neq", "Eşit değil"],
+  ["≈", "\\approx", "Yaklaşık"], ["π", "\\pi", "Pi"], ["°", "^{\\circ}", "Derece"], ["∠", "\\angle", "Açı"],
+  ["△", "\\triangle", "Üçgen"], ["|x|", "\\left| x \\right|", "Mutlak değer"], ["a·10ⁿ", "a \\times 10^{n}", "Bilimsel gösterim"],
+  ["2½", "2\\frac{1}{2}", "Tam sayılı kesir"], ["x̄", "\\overline{AB}", "Doğru parçası"], ["∞", "\\infty", "Sonsuz"]];
+let sonAlan = null;
+
+function matEkle(alan, parca) {
+  if (!alan) return;
+  const v = alan.value, b = alan.selectionStart ?? v.length, s = alan.selectionEnd ?? v.length;
+  const once = v.slice(0, b).replace(/\\\$/g, "");
+  const icinde = ((once.match(/\$/g) || []).length % 2) === 1;
+  const ek = icinde ? parca : "$" + parca + "$";
+  alan.value = v.slice(0, b) + ek + v.slice(s);
+  const imlec = b + ek.length - (icinde ? 0 : 1);
+  alan.focus(); alan.setSelectionRange(imlec, imlec);
+  alan.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function onizlemeCiz(i) {
+  const s = duzenlenen.questions[i], el = document.querySelector(`.onizleme[data-i="${i}"]`);
+  if (!el) return;
+  const matVar = [s.text, ...s.options].some(t => /\$/.test(t || ""));
+  el.hidden = !matVar;
+  if (!matVar) return;
+  el.innerHTML = `<div class="muted" style="font-size:.85rem">👁 Önizleme (öğrenciler böyle görecek)</div>
+    <div style="font-weight:700;margin:6px 0">${esc(s.text)}</div>
+    <div class="satir">${s.options.map((o, j) => o ? `<span class="opt-on c${j}">${SEKIL[j]} ${esc(o)}</span>` : "").join("")}</div>`;
+  mat(el);
 }
 
 // ------------------------------------------------------------------ DÜZENLEYİCİ
@@ -266,23 +343,56 @@ function sorulariCiz() {
       <button class="btn ghost sm" data-act="yukari" title="Yukarı">↑</button>
       <button class="btn ghost sm" data-act="asagi" title="Aşağı">↓</button>
       <button class="btn ghost sm" data-act="sil" title="Sil">🗑</button></div>
-    <textarea data-f="text" placeholder="Soruyu yazın">${esc(s.text)}</textarea>
+    <textarea data-f="text" placeholder="Soruyu yazın (matematik için aşağıdaki düğmeleri kullanın)">${esc(s.text)}</textarea>
+    <div class="mat-bar"><span class="muted" style="font-size:.8rem;align-self:center">∑ Matematik:</span>${MAT_DUGME.map(m => `<button type="button" data-mat="${esc(m[1])}" title="${m[2]}">${m[0]}</button>`).join("")}</div>
+    <div class="gorsel-alan">${s.image ? `<img src="${s.image}" alt="" class="buyutulebilir"><div class="satir">
+        <label class="btn ghost sm" style="margin:0">🔁 Değiştir<input type="file" accept="image/*" data-f="gorsel" hidden></label>
+        <button class="btn ghost sm" data-act="gorselSil">✖ Görseli kaldır</button></div>`
+      : `<label class="btn ghost sm" style="margin:0">🖼 Görsel ekle<input type="file" accept="image/*" data-f="gorsel" hidden></label>
+         <span class="muted" style="font-size:.85rem">ya da resmi bu kutuya sürükleyin / kopyalayıp <b>Ctrl+V</b> ile yapıştırın</span>`}</div>
     <div class="opts">${[0, 1, 2, 3].map(j => `<label class="opt c${j}">
       <input type="radio" name="d${i}" data-f="correct" value="${j}" ${s.correct === j ? "checked" : ""} title="Doğru cevap">
       <span class="shape">${SEKIL[j]}</span>
       <input type="text" data-f="opt" data-j="${j}" value="${esc(s.options[j])}" placeholder="${j < 2 ? "Şık (zorunlu)" : "Şık (isteğe bağlı)"}"></label>`).join("")}</div>
+    <div class="onizleme" data-i="${i}" hidden></div>
     <small class="muted">Doğru şıkkın solundaki yuvarlağı işaretleyin.</small></div>`).join("");
-  el.oninput = el.onchange = e => {
+  q.questions.forEach((_, i) => onizlemeCiz(i));
+  el.oninput = el.onchange = async e => {
     const kart = e.target.closest(".qcard"); if (!kart) return;
     const s = q.questions[+kart.dataset.i], f = e.target.dataset.f;
+    if (f === "gorsel") {
+      try { s.image = await resimKucult(e.target.files[0]); sorulariCiz(); } catch (err) { alert(err); }
+      return;
+    }
     if (f === "text") s.text = e.target.value;
     if (f === "opt") s.options[+e.target.dataset.j] = e.target.value;
     if (f === "correct") s.correct = +e.target.value;
     if (f === "duration") s.duration = +e.target.value;
+    if (f === "text" || f === "opt") onizlemeCiz(+kart.dataset.i);
+  };
+  if (!el._odakBagli) {
+    el._odakBagli = true;
+    el.addEventListener("focusin", e => { if (e.target.matches("textarea[data-f=text], input[data-f=opt]")) sonAlan = e.target; });
+  }
+  el.onmousedown = e => { if (e.target.closest("button[data-mat]")) e.preventDefault(); };
+  el.ondragover = e => { if (e.target.closest(".qcard")) { e.preventDefault(); e.target.closest(".qcard").classList.add("surukle"); } };
+  el.ondragleave = e => e.target.closest(".qcard")?.classList.remove("surukle");
+  el.ondrop = async e => {
+    const kart = e.target.closest(".qcard"); if (!kart) return;
+    e.preventDefault(); kart.classList.remove("surukle");
+    const f = [...(e.dataTransfer?.files || [])].find(x => /^image\//.test(x.type)); if (!f) return;
+    try { q.questions[+kart.dataset.i].image = await resimKucult(f); sorulariCiz(); } catch (err) { alert(err); }
   };
   el.onclick = e => {
+    const m = e.target.closest("button[data-mat]");
+    if (m) {
+      const kart = m.closest(".qcard");
+      const alan = sonAlan && kart.contains(sonAlan) ? sonAlan : kart.querySelector("textarea[data-f=text]");
+      return matEkle(alan, m.dataset.mat);
+    }
     const b = e.target.closest("button[data-act]"); if (!b) return;
     const i = +b.closest(".qcard").dataset.i, L = q.questions;
+    if (b.dataset.act === "gorselSil") { delete L[i].image; return sorulariCiz(); }
     if (b.dataset.act === "sil") { if (L.length > 1 || confirm("Son soru silinsin mi?")) L.splice(i, 1); }
     if (b.dataset.act === "yukari" && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
     if (b.dataset.act === "asagi" && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
@@ -354,7 +464,7 @@ function yardim(bolum) {
       <button id="yGeri" class="btn">${onceki ? "← Düzenlemeye dön" : "← Panele dön"}</button></div>
     <nav class="satir" style="margin:14px 0">
       <a href="#y-baslangic" class="pill">Hızlı başlangıç</a><a href="#y-sorular" class="pill">Soru ekleme</a>
-      <a href="#y-csv" class="pill">CSV / Excel</a><a href="#y-yarisma" class="pill">Yarışmayı yönetme</a>
+      <a href="#y-mat" class="pill">Matematik ve görsel</a><a href="#y-csv" class="pill">CSV / Excel</a><a href="#y-yarisma" class="pill">Yarışmayı yönetme</a>
       <a href="#y-puan" class="pill">Puanlama</a><a href="#y-sonuc" class="pill">Sonuçlar ve dışa aktarma</a><a href="#y-sss" class="pill">Sık sorulanlar</a></nav>
 
     <h2 id="y-baslangic">🚀 Hızlı başlangıç</h2>
@@ -389,6 +499,33 @@ Klavye bir giriş birimidir.
 Yanlış</pre>
     <h3>3. CSV / Excel dosyasından (📥 CSV / Excel'den yükle)</h3>
     <p>Çok sayıda soru için en pratik yol budur. Ayrıntılar hemen aşağıda.</p>
+
+    <h2 id="y-mat">∑ Matematik ifadeleri ve 🖼 görseller</h2>
+    <h3>Matematik yazmak</h3>
+    <p>Soru ya da şık yazarken kutunun altındaki <b>∑ Matematik</b> düğmelerine tıklayın. İfade imlecin olduğu yere eklenir; <b>a</b>, <b>b</b>, <b>x</b>, <b>n</b> gibi harfleri kendi sayılarınızla değiştirin. Matematik içeren sorularda kartın altında <b>önizleme</b> çıkar.</p>
+    <p>Matematik ifadeleri <b>iki dolar işareti arasına</b> yazılır. Düğmeler bunu sizin yerinize yapar. İsterseniz elle de yazabilirsiniz:</p>
+    <div class="tablo-kaydir"><table><thead><tr><th>Ne yazmak istiyorsunuz?</th><th>Yazılışı</th><th>Görünüşü</th></tr></thead><tbody>
+      <tr><td>Kesir</td><td><code class="matyok">$\\frac{3}{4}$</code></td><td>$\\frac{3}{4}$</td></tr>
+      <tr><td>Üslü ifade</td><td><code class="matyok">$2^{5}$</code> · <code class="matyok">$(-3)^{2}$</code> · <code class="matyok">$5^{-2}$</code></td><td>$2^{5}$ · $(-3)^{2}$ · $5^{-2}$</td></tr>
+      <tr><td>Karekök</td><td><code class="matyok">$\\sqrt{48}$</code> · <code class="matyok">$3\\sqrt{2}$</code></td><td>$\\sqrt{48}$ · $3\\sqrt{2}$</td></tr>
+      <tr><td>Tam sayılı kesir</td><td><code class="matyok">$2\\frac{1}{3}$</code></td><td>$2\\frac{1}{3}$</td></tr>
+      <tr><td>Bilimsel gösterim</td><td><code class="matyok">$3{,}2 \\times 10^{-5}$</code></td><td>$3{,}2 \\times 10^{-5}$</td></tr>
+      <tr><td>Kesirli üs</td><td><code class="matyok">$\\left(\\frac{2}{3}\\right)^{2}$</code></td><td>$\\left(\\frac{2}{3}\\right)^{2}$</td></tr>
+      <tr><td>Denklem / eşitsizlik</td><td><code class="matyok">$2x + 5 \\leq 11$</code></td><td>$2x + 5 \\leq 11$</td></tr>
+      <tr><td>Açı, üçgen</td><td><code class="matyok">$\\angle ABC = 90^{\\circ}$</code></td><td>$\\angle ABC = 90^{\\circ}$</td></tr>
+    </tbody></table></div>
+    <ul>
+      <li><b>Ondalık virgül:</b> <code class="matyok">{,}</code> şeklinde yazın (örn. <code class="matyok">$3{,}5$</code>). Düz virgül yazarsanız arkasına boşluk girer.</li>
+      <li>Para birimi olarak dolar işareti kullanacaksanız önüne ters bölü koyun: <code class="matyok">\\$5</code>.</li>
+      <li>Matematik şıklarda da kullanılabilir. CSV dosyasında da aynı yazılış geçerlidir.</li>
+    </ul>
+    <h3>Görsel eklemek</h3>
+    <ul>
+      <li>Soru kartındaki <b>🖼 Görsel ekle</b> düğmesine basın ya da resmi karta <b>sürükleyin</b>.</li>
+      <li>Ekran görüntüsü veya kopyalanmış bir resim için: soru kutusuna tıklayıp <b>Ctrl+V</b> ile yapıştırın. PDF'teki bir şekli <b>Windows+Shift+S</b> ile kesip doğrudan yapıştırabilirsiniz.</li>
+      <li>Resim otomatik küçültülür. Tahtada büyük, telefonda ekrana sığacak şekilde gösterilir. Öğrenciler resme dokunarak tam ekran büyütebilir.</li>
+      <li>Soru metni yazmadan yalnızca görselle de soru sorabilirsiniz (örn. testten kesilmiş soru resmi ve A, B, C, D şıkları).</li>
+    </ul>
 
     <h2 id="y-csv">📊 CSV / Excel ile soru yükleme</h2>
     <p>Dosyada <b>her satır bir soru</b> olmalı. Sütunların sırası şöyle:</p>
@@ -468,12 +605,22 @@ function dogrula(q) {
   if (!q.questions.length) return "En az bir soru ekleyin.";
   for (let i = 0; i < q.questions.length; i++) {
     const s = q.questions[i];
-    if (!s.text.trim()) return `Soru ${i + 1}: soru metni boş.`;
+    if (!s.text.trim() && !s.image) return `Soru ${i + 1}: soru metni ya da görseli olmalı.`;
     if (s.options.filter(o => o.trim()).length < 2) return `Soru ${i + 1}: en az iki şık yazın.`;
     if (!String(s.options[s.correct] || "").trim()) return `Soru ${i + 1}: işaretlenen doğru şık boş.`;
   }
   return "";
 }
+
+document.addEventListener("paste", async e => {
+  if (!duzenlenen || !$("sorular")) return;
+  const f = [...(e.clipboardData?.items || [])].find(x => x.kind === "file" && /^image\//.test(x.type))?.getAsFile();
+  if (!f) return;
+  const kart = (document.activeElement && document.activeElement.closest(".qcard")) || (sonAlan && sonAlan.closest(".qcard"));
+  if (!kart) return alert("Görseli hangi soruya ekleyeceğinizi seçmek için önce o sorunun kutusuna tıklayın.");
+  e.preventDefault();
+  try { duzenlenen.questions[+kart.dataset.i].image = await resimKucult(f); sorulariCiz(); } catch (err) { alert(err); }
+});
 
 // ------------------------------------------------------------------ BAŞLATMA AYARLARI
 function baslatAyarlari(q) {
@@ -514,7 +661,7 @@ async function odaAc(q, ayar, startAt) {
   let sorular = q.questions.map(s => {
     let secenek = s.options.map((o, j) => ({ t: String(o || "").trim(), d: j === s.correct })).filter(o => o.t);
     if (ayar.shuffleO) karistir(secenek);
-    return { text: s.text.trim(), options: secenek.map(o => o.t), correct: secenek.findIndex(o => o.d), duration: +s.duration || 20 };
+    return { text: s.text.trim(), options: secenek.map(o => o.t), correct: secenek.findIndex(o => o.d), duration: +s.duration || 20, image: s.image || null };
   });
   if (ayar.shuffleQ) karistir(sorular);
   await D.set(D.ref(db, `keys/${kod}`), { title: q.title, questions: sorular, settings: ayar });
@@ -644,9 +791,9 @@ function soruCiz() {
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Oda ${esc(G.kod)}</span>
       <button id="erken" class="btn ghost sm">⏹ Süreyi bitir</button></div>
     <div class="bar"><div id="bar"></div></div>
-    <div class="qtext proj">${esc(q.text)}</div>
+    ${q.text ? `<div class="qtext proj ${q.image ? "sik" : ""}">${esc(q.text)}</div>` : ""}
     <div id="kalan" class="timer-big"></div>
-    <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j}"><span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></div>`).join("")}</div>`);
+    ${q.image ? `<div class="ikili">${gorselHtml(q.image, "proj")}<div class="answers proj tek">` : `<div class="answers proj">`}${q.options.map((o, j) => `<div class="ans c${j}"><span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></div>`).join("")}</div>${q.image ? "</div>" : ""}`);
   $("erken").onclick = () => { if (!G.kilit) soruKapat(); };
 }
 
@@ -656,13 +803,18 @@ function cevapCiz() {
   goster(`<div class="topbar">
       <span class="pill" style="background:rgba(255,255,255,.15);color:#fff">Soru ${r.index + 1} / ${G.questions.length}</span>
       <span class="sayac-kutu" id="otoSay"></span></div>
-    <div class="qtext">${esc(q.text)}</div>
+    ${q.text ? `<div class="qtext">${esc(q.text)}</div>` : ""}
+    ${gorselHtml(q.image, "kucuk")}
     <div class="answers proj">${q.options.map((o, j) => `<div class="ans c${j} ${j === dogru ? "dogru" : "soluk"}">
       <span class="shape">${j === dogru ? "✔" : SEKIL[j]}</span><span>${esc(o)}</span><span class="say">${say[j] || 0} kişi</span></div>`).join("")}</div>
     ${hizliHtml(r.reveal?.hizli, true)}
     <div class="card" style="margin-top:16px"><h2>📊 Sıralama</h2><div id="lider">${liderHtml(10)}</div>
       <button id="ileri" class="btn big">${son ? "🏆 Sonuçları Göster" : "Sonraki Soru ➜"}</button></div>`);
-  $("ileri").onclick = () => { if (!G.kilit) sonraki(); };
+  $("ileri").onclick = () => {
+    $("ileri").disabled = true;
+    const g = G, dene = () => { if (G !== g || G.room.status !== "reveal") return; G.kilit ? setTimeout(dene, 150) : sonraki(); };
+    dene();
+  };
   ses("dogru");
 }
 
@@ -685,7 +837,7 @@ async function arsivOlustur(kod) {
   for (const [uid, p] of Object.entries(pS.val() || {}))
     oyuncu[uid] = { name: p.name || "?", score: p.score || 0, correct: p.correct || 0, time: p.time || 0, joinedAt: p.joinedAt || 0 };
   const arsiv = { kod, title: k.title, date: Date.now(),
-    questions: Object.values(k.questions || {}).map(s => ({ text: s.text, options: Object.values(s.options || {}), correct: s.correct })),
+    questions: Object.values(k.questions || {}).map(s => ({ text: s.text || "", options: Object.values(s.options || {}), correct: s.correct, gorsel: !!s.image })),
     players: oyuncu, detay: k.detay || {} };
   try { await D.set(D.ref(db, `archive/${kod}`), arsiv); }
   catch (e) { arsiv.kaydedilemedi = true; console.warn("Arşiv kaydedilemedi", e); }
@@ -711,7 +863,7 @@ function raporCiz(a, canli = false) {
   const analiz = sorular.map((s, i) => {
     let dog = 0, cev = 0; liste.forEach(p => { const x = d(i, p.uid); if (x) { cev++; if (x.ok) dog++; } });
     const y = liste.length ? Math.round(dog / liste.length * 100) : 0;
-    return `<tr><td><b>S${i + 1}</b></td><td>${esc(s.text)}</td><td>${HARF[s.correct]}) ${esc(s.options[s.correct])}</td>
+    return `<tr><td><b>S${i + 1}</b></td><td>${s.gorsel ? "🖼 " : ""}${esc(s.text) || "<i>(görselli soru)</i>"}</td><td>${HARF[s.correct]}) ${esc(s.options[s.correct])}</td>
       <td>${dog} doğru · ${cev - dog} yanlış · ${liste.length - cev} boş</td>
       <td style="min-width:120px"><div class="yuzde"><div style="width:${y}%"></div></div>%${y}</td></tr>`;
   }).join("");
@@ -813,7 +965,7 @@ async function soruBaslat(i) {
     const q = G.questions[i], qStart = serverNow() + 3000;
     await D.update(D.ref(db, `rooms/${G.kod}`), {
       status: "question", index: i, currentKey: String(i), startAt: null, reveal: null,
-      question: { text: q.text, options: q.options, duration: q.duration },
+      question: { text: q.text, options: q.options, duration: q.duration, image: q.image || null },
       qStart, qEnd: qStart + q.duration * 1000 });
   } catch (e) { alert("Soru başlatılamadı: " + (e.code || e.message)); }
   finally { if (G) G.kilit = false; }

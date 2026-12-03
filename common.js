@@ -80,3 +80,30 @@ export function podyumHtml(liste) {
       <div class="pod-blok"><span>${sira}</span></div></div>` : `<div class="pod ${cls} bos"><div class="pod-blok"><span>${sira}</span></div></div>`;
   return `<div class="podyum">${kutu(i, 2, "ikinci")}${kutu(b, 1, "birinci")}${kutu(u, 3, "ucuncu")}</div>`;
 }
+
+// ---- Matematik: $...$ arasındaki ifadeleri KaTeX ile çizer
+export function mat(el, deneme = 0) {
+  if (!el) return;
+  if (!window.renderMathInElement) { if (deneme < 40) setTimeout(() => mat(el, deneme + 1), 150); return; }
+  try {
+    window.renderMathInElement(el, { delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
+      throwOnError: false, ignoredClasses: ["matyok"] });
+  } catch (e) { /* bozuk ifade olsa da sayfa çalışsın */ }
+}
+
+// ---- Soru görseli (yalnızca data:image kabul edilir)
+export function gorselHtml(src, ek = "") {
+  if (!src || !/^data:image\//.test(src)) return "";
+  return `<div class="soru-gorsel ${ek}"><img src="${src}" alt="Soru görseli" class="buyutulebilir"></div>`;
+}
+
+// Görsele tıklayınca tam ekran göster
+document.addEventListener("click", e => {
+  const img = e.target.closest && e.target.closest("img.buyutulebilir");
+  const acik = document.querySelector(".buyut");
+  if (acik) { acik.remove(); return; }
+  if (!img) return;
+  const d = document.createElement("div");
+  d.className = "buyut"; d.innerHTML = `<img src="${img.src}" alt=""><span>Kapatmak için dokunun</span>`;
+  document.body.appendChild(d);
+});

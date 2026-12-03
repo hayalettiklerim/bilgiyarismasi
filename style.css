@@ -147,3 +147,31 @@ table.detay th,table.detay td{text-align:center;padding:8px 6px;white-space:nowr
 .hizli-kisi.ilk{background:#f59e0b;color:#fff;font-size:1.1em} .hizli-kisi.ilk small{color:#fff7d6}
 .hizli-kisi.ben{outline:3px solid var(--acc)}
 .hizli-kutu.buyuk{font-size:1.25rem}
+
+/* Matematik ve görsel */
+.mat-bar{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}
+.mat-bar button{border:1px solid #ddd6f3;background:#fff;border-radius:8px;padding:4px 9px;cursor:pointer;font-size:.95rem;min-width:34px;font-family:"Times New Roman",serif}
+.mat-bar button:hover{background:#efeafc;border-color:var(--acc)}
+.onizleme{background:#fff;border:2px dashed #d8d2f0;border-radius:12px;padding:10px 12px;margin-top:8px}
+.opt-on{color:#fff;border-radius:8px;padding:4px 10px;font-weight:700}
+.gorsel-alan{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 4px}
+.gorsel-alan img{max-height:170px;max-width:100%;border-radius:10px;border:1px solid #ddd;background:#fff;cursor:zoom-in}
+.qcard.surukle{outline:3px dashed var(--acc);background:#f3efff}
+.soru-gorsel{text-align:center;margin:0 0 14px}
+.soru-gorsel img{max-width:100%;max-height:34vh;border-radius:14px;background:#fff;box-shadow:0 8px 30px rgba(0,0,0,.25);cursor:zoom-in;object-fit:contain}
+.soru-gorsel.proj img{max-height:44vh}
+.soru-gorsel.kucuk img{max-height:22vh}
+@media (max-width:560px){.soru-gorsel img{max-height:28vh}}
+.buyut{position:fixed;inset:0;background:rgba(10,8,30,.92);z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;cursor:zoom-out}
+.buyut img{max-width:96vw;max-height:88vh;background:#fff;border-radius:10px}
+.buyut span{color:#ccc;font-size:.9rem}
+.qtext .katex,.ans .katex{font-size:1.15em}
+code.matyok{background:#f3f1fb;border-radius:6px;padding:2px 6px;font-size:.88rem}
+
+.ikili{display:grid;grid-template-columns:1.2fr 1fr;gap:18px;align-items:center}
+.ikili .soru-gorsel{margin:0}
+.ikili .soru-gorsel.proj img{max-height:58vh}
+.answers.tek{grid-template-columns:1fr}
+.answers.proj.tek .ans{min-height:76px;padding:14px 18px}
+.qtext.proj.sik{font-size:1.7rem;padding:18px 24px}
+@media (max-width:900px){.ikili{grid-template-columns:1fr}.ikili .soru-gorsel.proj img{max-height:40vh}}

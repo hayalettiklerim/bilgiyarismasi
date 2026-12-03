@@ -26,6 +26,8 @@ Sınıf içinde **aynı anda**, **süreli** ve **sıralamalı** bilgi yarışmas
 ### Öğretmen için
 - ✏️ **Soru hazırlama:** 2–4 şıklı sorular yazılabilir, her soruya ayrı süre verilebilir (5–120 sn).
 - 📋 **Toplu ekleme:** Word'den kopyalanan sorular yapıştırılabilir, ya da **CSV / Excel** dosyasından yükleme yapılabilir.
+- ∑ **Matematik ifadeleri:** Kesir, üs, kök, π, ≤, derece gibi ifadeler tek tıkla eklenir ve canlı önizlemeyle görülür. Öğrenci ekranında, tahtada ve raporlarda düzgün matematik yazısıyla gösterilir.
+- 🖼️ **Görselli sorular:** Her soruya resim eklenebilir (dosyadan seçerek, sürükleyerek ya da Ctrl+V ile). Resim otomatik küçültülür ve ekrana göre boyutlanır. Öğrenciler dokunarak tam ekran büyütebilir.
 - 🚪 **Oda açma:** 6 haneli kod, link ve **QR kod** ile katılım. Bekleme ekranında katılanlar canlı görünür.
 - ⏰ **Zamanlı başlangıç:** Belirlenen saatte yarışma kendiliğinden başlar.
 - 🔀 **Ayarlar:** Soru ve şık karıştırma, hız puanı açma/kapatma, otomatik ilerleme.
@@ -37,6 +39,8 @@ Sınıf içinde **aynı anda**, **süreli** ve **sıralamalı** bilgi yarışmas
 - ❓ **Soru analizi:** Her sorunun başarı yüzdesi.
 - ⬇️ **Dışa aktarma:** Excel (CSV), PDF ve yedek dosyası (JSON).
 - 📁 **Geçmiş sonuçlar:** Biten her yarışma otomatik olarak arşivlenir.
+
+![Matematik ve görselli soru](ekran-goruntuleri/matematik-gorselli-soru.png)
 
 | Öğrenci ekranı | Soru sonrası | Sonuç raporu |
 |:---:|:---:|:---:|
@@ -82,6 +86,7 @@ Her satır bir sorudur. Sütunların sırası şöyle:
 
 - **Doğru** sütununa A–D harfi, 1–4 arası rakam ya da doğru şıkkın kendisi yazılabilir.
 - **Süre** saniye cinsindendir. Boş bırakılırsa 20 sn olur.
+- Matematik ifadeleri CSV'de de yazılabilir, örneğin `$\frac{3}{4}$` ya da `$2^{5}$`.
 - Hazır şablon: [`soru-sablonu.csv`](soru-sablonu.csv). Excel'de doldurup **CSV UTF-8** olarak kaydedin.
 
 ---
@@ -107,6 +112,7 @@ Her satır bir sorudur. Sütunların sırası şöyle:
 - **Gerçek zamanlı veri:** Firebase Realtime Database (ücretsiz Spark planı)
 - **Giriş:** Firebase Authentication. Öğrenciler anonim, öğretmen e-posta/şifre ile girer.
 - **Güvenlik:** Doğru cevaplar süre bitmeden öğrencilere gönderilmez. Süre dolduktan sonra gelen cevaplar ve başkası adına verilen cevaplar sunucu kurallarıyla engellenir. Süre, öğrencinin cihaz saatine göre değil **sunucu saatine** göre tutulur.
+- **Matematik yazımı:** [KaTeX](https://katex.org). İfadeler `$...$` arasına yazılır.
 - **Kapasite:** Ücretsiz planda aynı anda yaklaşık 95 katılımcı.
 - Kurulum gerektirmez. Tarayıcıda çalışır (Chrome, Edge, Safari, Firefox; telefon ve akıllı tahta dahil).
 

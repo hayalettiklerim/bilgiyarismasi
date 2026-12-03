@@ -5,15 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bilgi Yarışması</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
 <body>
 <div id="app" class="wrap"><div class="card narrow center"><div class="spinner"></div><p>Yükleniyor…</p></div></div>
 
 <script type="module">
-import { ayarTamam, auth, db, A, D, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml } from "./common.js";
+import { ayarTamam, auth, db, A, D, serverNow, esc, sirala, SEKIL, kurulumUyarisi, ses, konfeti, podyumHtml, mat, gorselHtml } from "./common.js";
 
 const $app = document.getElementById("app");
-const goster = h => { $app.innerHTML = h; };
+const goster = h => { document.querySelector(".buyut")?.remove(); $app.innerHTML = h; mat($app); };
 const url = new URLSearchParams(location.search);
 
 let uid = null, kod = null, ad = null, oda = null, oyuncular = {}, cevaplar = {}, cevapHata = {};
@@ -175,7 +178,8 @@ function ciz(zorla = false) {
       <span class="shape">${SEKIL[j]}</span><span>${esc(o)}</span></button>`).join("");
     goster(`<div class="qhead"><span class="pill">Soru ${no} / ${top}</span><div id="kalan" class="timer">${q.duration}</div></div>
       <div class="bar"><div id="bar"></div></div>
-      <div class="qtext">${esc(q.text)}</div>
+      ${q.text ? `<div class="qtext">${esc(q.text)}</div>` : ""}
+      ${gorselHtml(q.image)}
       <div class="answers">${butonlar}</div>`);
     $app.querySelectorAll(".ans").forEach(b => b.onclick = () => cevapla(+b.dataset.j));
   }

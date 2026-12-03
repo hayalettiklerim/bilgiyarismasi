@@ -1,10 +1,14 @@
 {
   "rules": {
-    "archive": {
+    "library": {
       ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
       ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
     },
-    "library": {
+    "library_img": {
+      ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
+      ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
+    },
+    "archive": {
       ".read": "auth != null && auth.token.email == 'srdrspr@gmail.com'",
       ".write": "auth != null && auth.token.email == 'srdrspr@gmail.com'"
     },
